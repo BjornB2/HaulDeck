@@ -1,5 +1,5 @@
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink} from "./link.js?v=68";
+import {initLink,openLink,captureState,captureNow} from "./link.js?v=69";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=60";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";
@@ -40,7 +40,6 @@ let state = {
 };
 
 let telemetry=null, pendingImage=null;
-let captureFromPC=null,captureStatus="";
 boot();
 
 document.addEventListener("paste", event => {
@@ -94,7 +93,7 @@ async function boot() {
     extendCatalog(data.extraLocations || [], data.extraCommodities || []);
     render();
     registerServiceWorker();
-    initLink({onImage:receiveImage,onCapture:(request,message)=>{captureFromPC=request;captureStatus=message;updateTelemetry()},onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
+    initLink({onImage:receiveImage,onCapture:updateTelemetry,onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
   } catch (error) {
     app.innerHTML = `<main class="empty-state danger"><h1>HaulDeck could not start</h1><p>${escapeHtml(error.message)}</p></main>`;
   }
@@ -304,7 +303,7 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck 2.2.2 · SC 5.0</p>
+        <p class="eyebrow">HaulDeck 2.2.3 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
       <nav class="deck-tools">
@@ -848,7 +847,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.2.2",
+    appVersion: "hauldeck-2.2.3",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1870,12 +1869,12 @@ function updateTelemetry(){
   const captureButton=app.querySelector("[data-capture-now]");
   if(captureButton){
     const status=app.querySelector("[data-capture-status]");
-    captureButton.disabled=!captureFromPC&&!!captureStatus;
-    captureButton.textContent=captureButton.disabled?"Capturing…":"Capture now";
-    captureButton.title=captureFromPC?"Capture the active Star Citizen window":"Connect HaulDeck Link on the game PC";
-    captureButton.onclick=()=>captureFromPC?captureFromPC():openLink();
-    status.hidden=!captureStatus;
-    status.textContent=captureStatus;
+    captureButton.disabled=captureState.pending;
+    captureButton.textContent=captureState.pending?"Capturing…":"Capture now";
+    captureButton.title=captureState.connected?"Capture the active Star Citizen window":"Connect HaulDeck Link on the game PC";
+    captureButton.onclick=captureNow;
+    status.hidden=!captureState.message;
+    status.textContent=captureState.message;
   }
   if(pendingImage)add("Screenshot waiting · open a run",state.screen.name==="dashboard"||state.screen.name==="contract"?()=>receiveImage(pendingImage):null);
   if(!telemetry)return;

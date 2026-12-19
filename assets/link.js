@@ -1,4 +1,10 @@
-let dialog;
+let dialog,sendCapture;
+export const captureState={pending:false,message:"",connected:false};
+export function captureNow(){
+  if(captureState.pending)return;
+  if(sendCapture)return sendCapture();
+  if(!captureState.connected)openLink();
+}
 export function openLink() {
   if (dialog && !dialog.open) dialog.showModal();
 }
@@ -27,7 +33,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <button class="secondary compact-button" data-close>Close</button>
     </div>
     <div data-pair>
-      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.2/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2.2 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
+      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.3/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2.3 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
       <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
@@ -48,16 +54,20 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <button class="primary" data-copy>Copy answer</button>
     </div>
     <p data-message role="status">No device connected</p>
-    <p data-help hidden>Close this panel and use Capture now in your run. Or focus Star Citizen and press <kbd>Ctrl + Alt + F8</kbd> or <kbd>Ctrl + Alt + Shift + H</kbd> (Link 2.2.2) to send the visible game area. Closing the tab ends sharing.</p>
+    <p data-help hidden>Keep Star Citizen in the foreground on the game PC. Close this panel and select Capture now in your run or contract scanner. Closing the tab ends sharing.</p>
     <button class="danger-button" data-stop hidden>Disconnect</button>`;
   document.body.append(dialog);
   const el = key => dialog.querySelector("[data-"+key+"]");
   const show = message => {el("message").textContent=message};
   let active,timeout,bridge,captureTimeout;
-  let capturePending=false;
+  function report(message="",pending=false){
+    captureState.pending=pending;
+    captureState.message=message;
+    onCapture();
+  }
   function resetCapture(){
     clearTimeout(captureTimeout);
-    capturePending=false;
+    captureState.pending=false;
   }
   try {el("ip").value=localStorage.getItem("link-ip")||""} catch {}
   const release=()=>{
@@ -72,7 +82,9 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     const peer=active;
     active=null;
     resetCapture();
-    onCapture(null,"");
+    sendCapture=null;
+    captureState.connected=false;
+    report();
     release();
     el("join").disabled=false;
     el("pin").value="";
@@ -154,17 +166,21 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           channel.onopen=()=>{if(peer===active){channel.send(pin);show("Checking code…")}};
         }else{
           release();
-          show("Connected · Waiting for data");
+          captureState.connected=true;
+          report("Use Link 2.2.3 and six-digit pairing to capture from this device.");
+          el("help").hidden=true;
+          show("Connected · Manual pairing");
         }
         let chunks=[], left=0, count=0;
+        let advertised=false;
         const request=()=>{
-          if(peer!==active||channel.readyState!=="open"||capturePending)return;
-          capturePending=true;
-          channel.send("capture:0");
-          onCapture(null,"Capturing Star Citizen…");
+          if(peer!==active||captureState.pending)return;
+          if(channel.readyState!=="open")return end("Connection lost. Reconnect Link.");
+          try{channel.send("capture:0")}catch{return end("Capture failed. Reconnect Link.")}
+          report("Capturing Star Citizen…",true);
           captureTimeout=setTimeout(()=>{
             resetCapture();
-            if(peer===active)onCapture(request,"Capture timed out. Check the game PC.");
+            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.2.3 on the game PC and reconnect.");
           },20000);
         };
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
@@ -176,6 +192,14 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
               const frame=JSON.parse(data);
               if(frame.type==="denied")return end("Incorrect code. Check the six digits on your game PC.");
               if(lan && (frame.type==="game"||frame.type==="telemetry")){
+                // A verified LAN channel can accept the command even when
+                // a status message omits the optional capability flag.
+                advertised ||= frame.remoteCapture===true;
+                if(!captureState.connected){
+                  sendCapture=request;
+                  captureState.connected=true;
+                  report();
+                }
                 release();
                 el("pair").hidden=true;
                 el("help").hidden=false;
@@ -184,13 +208,12 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
               }
               if(lan && frame.type==="captureError"){
                 resetCapture();
-                onCapture(request,"No image sent · "+String(frame.message).slice(0,160));
+                report("No image sent · "+String(frame.message).slice(0,160));
                 return;
               }
-              if(lan&&frame.remoteCapture&&!capturePending)onCapture(request,"");
               if(frame.type==="game"){
                 onTelemetry(null);
-                return show(frame.running?"Connected · Star Citizen detected · Screenshots ready":"Connected · Waiting for Star Citizen");
+                return show(frame.running?"Connected · Star Citizen detected":"Connected · Waiting for Star Citizen");
               }
               if(frame.type==="telemetry") {
                 if(!["ship","location","title","issuer","objective"].every(key=>typeof frame[key]==="string") ||
@@ -204,7 +227,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
               chunks.push(data);
               left-=data.byteLength;
               if(!left) {
-                if(capturePending){resetCapture();onCapture(request,"")}
+                if(captureState.pending){resetCapture();report()}
                 onImage(new File(chunks,"HaulDeck-"+(++count)+".jpg",{type:"image/jpeg"}));
                 chunks=[];
               }

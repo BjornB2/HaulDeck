@@ -8,9 +8,9 @@ Live app: [https://bjornb2.github.io/HaulDeck/](https://bjornb2.github.io/HaulDe
 
 > Unofficial fan tool. HaulDeck is not affiliated with Cloud Imperium Games, Roberts Space Industries, or Star Citizen.
 
-## HaulDeck 2.2.2 for Star Citizen Alpha 5.0
+## HaulDeck 2.2.3 for Star Citizen Alpha 5.0
 
-[Windows helper 2.2.2](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.2/HaulDeck-Link-Windows-x64.exe) · [Desktop apps](https://github.com/BjornB2/HaulDeck/releases/latest) · [Link setup](companion/README.md) · [Desktop builds](desktop/README.md) · [Ship sources and limitations](docs/ships.md)
+[Windows helper 2.2.3](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.3/HaulDeck-Link-Windows-x64.exe) · [Desktop apps](https://github.com/BjornB2/HaulDeck/releases/latest) · [Link setup](companion/README.md) · [Desktop builds](desktop/README.md) · [Ship sources and limitations](docs/ships.md)
 
 Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to use automatic sections or keep Custom for manual zones. Inspect the 3D grid, rotate it, switch to a top view or filter by layer. Expand a stack to see the proposed box sizes and coordinates. The map covers cargo aboard and consecutive pickups before the next unload. Unload before loading at a mixed stop. The planner uses estimated crate sizes up to the selected maximum and recalculates as cargo changes.
 

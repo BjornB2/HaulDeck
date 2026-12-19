@@ -25,7 +25,6 @@ var sessionNumber atomic.Uint64
 
 type captureRequest struct {
 	session uint64
-	delay   time.Duration
 }
 type captureResult struct {
 	session uint64
@@ -40,13 +39,7 @@ func remoteRequest(id uint64, command string) (captureRequest, bool) {
 	if id == 0 || !listening.Load() || id != sessionNumber.Load() {
 		return captureRequest{}, false
 	}
-	switch command {
-	case "capture:0":
-		return captureRequest{id, 0}, true
-	case "capture:5":
-		return captureRequest{id, 5 * time.Second}, true
-	}
-	return captureRequest{}, false
+	return captureRequest{session: id}, command == "capture:0"
 }
 
 type pairing struct {
