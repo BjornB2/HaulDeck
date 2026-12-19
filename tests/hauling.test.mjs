@@ -148,3 +148,17 @@ test("A damaged repeated pickup is flagged, never guessed from an unrelated loca
   assert.deepEqual(different.review,[]);
   assert.equal(different.items[3].pickupLocation,"Orison");
 });
+
+import {deliveryBlocks} from "../assets/capture.js";
+test("Scanner isolates one damaged delivery while preserving sibling pickups and repeated cargo",()=>{
+  const text="PRIMARY OBJECTIVES\n© Deliver Waste to Orison: 0/6\nSCU Collect Waste from Levski. Collect Waste from Port Tressler.\n© Deliver Waste to Everus Harbor: 0/59 SCU Collect Waste from Unknown Station.";
+  const blocks=deliveryBlocks(text);
+  assert.equal(blocks.length,2);
+  assert.equal(objectiveDraft({objectives:blocks[0]},catalog).items.length,2);
+  assert.equal(objectiveDraft({objectives:blocks[1]},catalog),null);
+  blocks[1]=blocks[1].replace("Unknown Station","Port Tressler");
+  const result=objectiveDraft({objectives:blocks.join("\n")},catalog);
+  assert.deepEqual(result.splits,[{indices:[0,1],total:6}]);
+  assert.equal(result.items[2].quantityScu,59);
+  assert.deepEqual(deliveryBlocks("Collect Waste from Levski. Deliver 3 SCU to Orison."),[]);
+});

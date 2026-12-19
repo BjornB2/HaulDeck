@@ -148,8 +148,20 @@ async function scanBoard(img,engine,job,catalog){
     const c=document.createElement("canvas");
     c.width=Math.round(width*w*scale);c.height=Math.round(H*h*scale);
     const ctx=c.getContext("2d");
-    ctx.filter=retry?"grayscale(1) invert(1) brightness(140%) contrast(280%)":"grayscale(1) invert(1) contrast(180%)";
+    // Separate bright white objective text from coloured cockpit glare.
+    // Keep grey antialiasing on smaller captures and blue text in Details.
+    const isolate=x===.64&&width>=3000&&!retry;
+    if(!isolate)ctx.filter=retry?"grayscale(1) invert(1) brightness(140%) contrast(280%)":"grayscale(1) invert(1) contrast(180%)";
     ctx.drawImage(img,left+width*x,H*y,width*w,H*h,0,0,c.width,c.height);
+    if(isolate){
+      const pixels=ctx.getImageData(0,0,c.width,c.height);
+      const data=pixels.data;
+      for(let i=0;i<data.length;i+=4){
+        const ink=data[i]>155;
+        data[i]=data[i+1]=data[i+2]=ink?0:255;
+      }
+      ctx.putImageData(pixels,0,0);
+    }
     return (await engine.recognize(c,{tessedit_pageseg_mode:mode})).data.text.trim();
   };
   const objectives=await region(.64,.28,.28,.45);
@@ -165,13 +177,66 @@ async function scanBoard(img,engine,job,catalog){
     const before=counts(objectives);
     if(counts(retry).every((n,i)=>n===before[i])){
       const second=objectiveDraft({...board,objectives:retry},catalog);
-      if(second&&(!first||second.review.length<first.review.length)
-        &&JSON.stringify(readContract(retry,catalog).scu)===JSON.stringify(readContract(objectives,catalog).scu)){
+      if(second&&(!first||second.review.length<first.review.length)){
         board.objectives=retry;
+      }else if(!first&&!second){
+        const blocks=deliveryBlocks(objectives),other=deliveryBlocks(retry);
+        if(blocks.length&&blocks.length===other.length){
+          board.objectives=blocks.map((block,i)=>objectiveDraft({objectives:block},catalog)?block:other[i]).join("\n");
+        }
       }
+      const amounts=text=>deliveryBlocks(text).map(line=>readContract(line,catalog).scu.join("/"));
+      const previous=amounts(objectives);
+      board.checkAmounts=amounts(retry).some((n,i)=>n&&previous[i]&&n!==previous[i]);
     }
   }
   return board;
+}
+
+// Keep each delivery with all of its nested collections, including wrapped lines.
+export function deliveryBlocks(text){
+  const first=text.search(/\b(?:collect|deliver|retrieve|pick\s*up|drop\s*off)\b/i);
+  if(first<0||!/^deliver\b/i.test(text.slice(first)))return [];
+  return text.slice(first).split(/(?=\bdeliver\b)/i);
+}
+
+function repairBlocks(panel,job,catalog,applyDraft){
+  const blocks=deliveryBlocks(job.objectives||"");
+  if(blocks.length<2)return false;
+  const parsed=blocks.map(objectives=>objectiveDraft({objectives},catalog));
+  if(!parsed.some(Boolean)||parsed.every(Boolean))return false;
+  const apply=document.createElement("button");
+  apply.type="button";
+  apply.textContent="Apply corrected objectives";
+  apply.disabled=true;
+  const refresh=()=>{
+    job.corrected=blocks.every(block=>/^deliver\b/i.test(block.trim())&&/\bcollect\b/i.test(block))&&objectiveDraft({...job.board,objectives:blocks.join("\n")},catalog);
+    apply.disabled=!job.corrected;
+  };
+  blocks.forEach((block,i)=>{
+    const line=document.createElement("div");
+    if(parsed[i]){
+      line.textContent=(i+1)+" · "+block.replace(/\s+/g," ").trim();
+    }else{
+      const label=document.createElement("label");
+      label.textContent="Check delivery "+(i+1)+" and its pickups";
+      const field=document.createElement("textarea");
+      field.rows=4;
+      field.value=block.trim();
+      field.oninput=()=>{blocks[i]=field.value;refresh()};
+      label.append(field);
+      line.append(label);
+    }
+    panel.append(line);
+  });
+  apply.onclick=()=>{
+    if(!job.corrected)return;
+    job.draft=job.corrected;
+    if(job.draft.splits.length)job.update();
+    else applyDraft(job,true);
+  };
+  panel.append(apply);
+  return true;
 }
 
 export function clearCapture() {
@@ -274,7 +339,16 @@ export function bindCapture(catalog, file, applyDraft) {
     if (!capture) return img.removeAttribute("src");
     img.src = capture.url;
     if (!capture.text) return;
+    if(!capture.draft&&repairBlocks(suggestions,capture,catalog,applyDraft)){
+      status.textContent="Check the highlighted text. Your other deliveries are preserved.";
+      return;
+    }
     if(capture.draft){
+      if(capture.board?.checkAmounts){
+        const warning=document.createElement("strong");
+        warning.textContent="Scans disagree on quantities. Verify SCU before saving.";
+        suggestions.append(warning);
+      }
       const job=capture,draft=job.draft;
       if(draft.review.length){
         const note=document.createElement("strong");
@@ -361,6 +435,7 @@ export function bindCapture(catalog, file, applyDraft) {
       job.text=board?[board.heading,board.reward,board.objectives,board.details].join("\n"):
         (await engine.recognize(new Uint8Array(await blob.arrayBuffer()))).data.text.trim();
       if(capture!==job)return;
+      job.board=board;
       job.objectives=board?.objectives;
       job.draft=objectiveDraft(board||{objectives:job.text},catalog);
       job.message=job.text?"Check the recognized values before saving.":"No text found. Try a closer crop.";

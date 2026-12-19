@@ -6,7 +6,7 @@ import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.j
 import {visit} from "./stop.js?v=60";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=71";
+import { capturePanel, bindCapture } from "./capture.js?v=72";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
