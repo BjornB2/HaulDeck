@@ -157,11 +157,11 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           show("Connected · Waiting for data");
         }
         let chunks=[], left=0, count=0;
-        const request=delay=>{
+        const request=()=>{
           if(peer!==active||channel.readyState!=="open"||capturePending)return;
           capturePending=true;
-          channel.send(delay?"capture:5":"capture:0");
-          onCapture(null,delay?"Switch to Star Citizen now · Capture in 5 seconds":"Capturing Star Citizen…");
+          channel.send("capture:0");
+          onCapture(null,"Capturing Star Citizen…");
           captureTimeout=setTimeout(()=>{
             resetCapture();
             if(peer===active)onCapture(request,"Capture timed out. Check the game PC.");

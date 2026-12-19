@@ -109,7 +109,11 @@ export function clearCapture() {
 export function capturePanel() {
   return `<aside class="card capture">
     <div class="card-header"><p class="eyebrow">Contract scanner</p>
-    <button type="button" class="compact-button" id="clear-capture" hidden>Clear</button></div>
+    <div class="button-row">
+      <button type="button" class="compact-button" id="clear-capture" hidden>Clear</button>
+      <button type="button" class="primary compact-button" data-capture-now>Capture now</button>
+    </div></div>
+    <small data-capture-status role="status" hidden></small>
     <div class="capture-drop">
       <strong>Paste a contract screenshot</strong>
       <span>Win + Shift + S &nbsp; → &nbsp; Ctrl + V</span>
@@ -139,8 +143,8 @@ export function bindCapture(catalog, file, applyDraft) {
   const panel = document.querySelector(".capture");
   if (!panel) return clearCapture();
   const img = panel.querySelector("img");
-  const status = panel.querySelector("[role=status]");
-  const clear = panel.querySelector("button");
+  const status = panel.querySelector("p[role=status]");
+  const clear = panel.querySelector("#clear-capture");
   const drop = panel.querySelector(".capture-drop");
   const suggestions = panel.querySelector(".suggestions");
   const details = panel.querySelector("details");

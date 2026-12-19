@@ -26,7 +26,7 @@ Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to us
 - Add missing locations with a system or add commodities directly in the form. Changes stay on this browser. The catalog does not claim complete Nyx I coverage.
 - Record faction and guild rank under Contract board. A line can override the default pickup.
 - When multiple contracts have cargo aboard for the current stop, confirm one freight elevator hand-in. Adjust accepted amounts first. Zero keeps rejected cargo aboard. Undo restores the previous progress.
-- Start Link before or after the game. Pair your own display using the LAN address and six-digit code shown in the helper. Close Link’s dialog and open a run. Use **Capture now** on a second device or **Capture in 5s** on the game PC and switch back to Star Citizen. Optional HaulDeck Link can read the tracked contract, ship and location on Windows. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
+- Start Link before or after the game. Pair your own display using the LAN address and six-digit code shown in the helper. Close Link’s dialog and open a run. Use **Capture now** beside **Add contract** or in the contract scanner. Optional HaulDeck Link can read the tracked contract, ship and location on Windows. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
 
 Run `node --test` with Node 22.18 or newer. See the [compatibility inventory](docs/compatibility.md).
 

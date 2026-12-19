@@ -1,12 +1,12 @@
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink} from "./link.js?v=66";
+import {initLink,openLink} from "./link.js?v=68";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=60";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";
 import {visit} from "./stop.js?v=60";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=67";
+import { capturePanel, bindCapture } from "./capture.js?v=68";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -383,7 +383,11 @@ function renderDashboard(session) {
         <input id="ship-capacity" value="${escapeAttribute(session.shipCapacityScu || "")}" inputmode="numeric" data-action="ship-capacity" data-session-id="${session.id}" placeholder="Optional" aria-describedby="ship-capacity-hint">
         <span id="ship-capacity-hint" class="field-hint">Keep a safety margin: combo contracts and container sizes may not pack perfectly.</span>
       </div>
-      <button class="primary full-width deck-primary-action" data-nav="contract" data-session-id="${session.id}">Add contract</button>
+      <div class="contract-actions">
+        <button class="primary" data-nav="contract" data-session-id="${session.id}">Add contract</button>
+        <button type="button" class="secondary" data-capture-now>Capture now</button>
+      </div>
+      <small data-capture-status role="status" hidden></small>
       <span class="paste-tip">Or paste a screenshot here with Ctrl + V</span>
       ${session.ship?'<button class="secondary" data-grid>View cargo grid ↓</button>':`<button class="secondary full-width deck-secondary-action" data-nav="zones" data-session-id="${session.id}">Zones</button>`}
     </section>
@@ -1863,12 +1867,15 @@ function updateTelemetry(){
     if(action){el.className="compact-button";el.onclick=action}
     bar.append(el);
   };
-  if(["dashboard","contract"].includes(state.screen.name)){
-    if(captureStatus)add(captureStatus);
-    if(captureFromPC){
-      add("Capture now",()=>captureFromPC?.(0));
-      add("Capture in 5s",()=>captureFromPC?.(5));
-    }
+  const captureButton=app.querySelector("[data-capture-now]");
+  if(captureButton){
+    const status=app.querySelector("[data-capture-status]");
+    captureButton.disabled=!captureFromPC&&!!captureStatus;
+    captureButton.textContent=captureButton.disabled?"Capturing…":"Capture now";
+    captureButton.title=captureFromPC?"Capture the active Star Citizen window":"Connect HaulDeck Link on the game PC";
+    captureButton.onclick=()=>captureFromPC?captureFromPC():openLink();
+    status.hidden=!captureStatus;
+    status.textContent=captureStatus;
   }
   if(pendingImage)add("Screenshot waiting · open a run",state.screen.name==="dashboard"||state.screen.name==="contract"?()=>receiveImage(pendingImage):null);
   if(!telemetry)return;
