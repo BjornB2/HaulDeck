@@ -264,6 +264,7 @@ func stream(ctx context.Context, dc *webrtc.DataChannel) {
 				}
 				img = img[n:]
 			}
+			fmt.Println("  Game capture sent to the WebRTC channel.")
 		}
 	}
 }

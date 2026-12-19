@@ -1,12 +1,16 @@
 # HaulDeck Link for Windows x64
 
-Download `HaulDeck-Link-Windows-x64.exe` from the [release page](https://github.com/BjornB2/HaulDeck/releases/latest). This standalone console program is unsigned. No administrator access is required.
+Download [HaulDeck Link 2.2.1](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.1/HaulDeck-Link-Windows-x64.exe). This standalone console program is unsigned. No administrator access is required.
 
 1. Start Link on the Windows game PC, before or after Star Citizen. Keep the console open. It displays the six-digit pairing code and each private IPv4 address with its adapter name.
 2. On the receiving device, open **Link** in HaulDeck 2.2 or on [GitHub Pages](https://bjornb2.github.io/HaulDeck/). Enter the game PC address for the shared Ethernet or Wi-Fi network and the six digits. Only the address is remembered. Allow local network access if prompted. If the browser blocks direct access, choose **Connect via local window**.
-3. Link checks for StarCitizen.exe every two seconds. It keeps the display connected through game restarts. For screenshots, no console input is needed. Open a cargo run, focus SC and press **Ctrl+Alt+F8**. Overlays can appear. Use borderless mode if a capture appears black. Images over 16 MiB are dropped.
+3. Link checks for StarCitizen.exe every two seconds. It keeps the display connected through game restarts. For screenshots, no console input is needed. Open a cargo run, focus SC and press **Ctrl+Alt+F8** or **Ctrl+Alt+Shift+H**. Overlays can appear. Use borderless mode if a capture appears black. Images over 16 MiB are dropped.
 4. For optional live data, enable **Game Telemetry** in Comms, leave action triggers disabled and type the SC passphrase in the helper console only. Press Enter. Input stays hidden. This separate credential is held in memory while Link runs. Enter a replacement if SC rejects it. See the [RSI guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/).
 5. Disconnect from the display to get a new code. Close the console to stop the helper. Restart Link if your PC changes networks.
+
+## Checking a capture
+
+Look for **Screenshot hotkey ready**. Each press prints **Hotkey received**. If the game intercepts F8, try the other shortcut. **No image sent** gives the reason the helper stopped. **Game capture sent to the WebRTC channel** indicates the data was handed to WebRTC, without confirming receipt by the display. Keep the receiver on the run dashboard and close its Link dialog.
 
 ## Data flow
 

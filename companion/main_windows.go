@@ -4,84 +4,106 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/kbinani/screenshot"
-	"github.com/lxn/win"
-	"golang.org/x/sys/windows"
-	"golang.org/x/term"
 	"image/jpeg"
 	"log"
 	"net"
 	"net/http"
 	"os"
-	"unsafe"
-
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+	"unsafe"
+
+	"github.com/kbinani/screenshot"
+	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
+	"golang.org/x/term"
 )
 
-func capture() {
-	if !listening.Load() {
-		fmt.Println("Pair a receiver first.")
-		return
-	}
-	h := win.GetForegroundWindow()
-	var pid uint32
-	if h == 0 || win.GetWindowThreadProcessId(h, &pid) == 0 {
-		return
-	}
-	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(p)
-	buf := make([]uint16, 32768)
-	n := uint32(len(buf))
-	if windows.QueryFullProcessImageName(p, 0, &buf[0], &n) != nil || !strings.EqualFold(filepath.Base(windows.UTF16ToString(buf[:n])), "StarCitizen.exe") {
-		fmt.Println("Ignored. Focus Star Citizen.")
-		return
-	}
-	var rect win.RECT
-	var origin win.POINT
-	if !win.GetClientRect(h, &rect) || !win.ClientToScreen(h, &origin) || rect.Right <= 0 || rect.Bottom <= 0 || int64(rect.Right)*int64(rect.Bottom) > 40000000 {
-		return
-	}
-	if win.GetForegroundWindow() != h {
-		return
-	}
-	img, err := screenshot.Capture(int(origin.X), int(origin.Y), int(rect.Right), int(rect.Bottom))
-	var after win.POINT
-	var bounds win.RECT
-	if err != nil || win.GetForegroundWindow() != h || !win.ClientToScreen(h, &after) || after != origin || !win.GetClientRect(h, &bounds) || bounds != rect {
-		return
-	}
-	var b bytes.Buffer
-	if jpeg.Encode(&b, img, &jpeg.Options{Quality: 92}) != nil || b.Len() > 16<<20 {
-		fmt.Println("Image too large.")
-		return
-	}
-	select {
-	case images <- b.Bytes():
-		fmt.Println("Game capture sent.")
-	case <-time.After(time.Second):
-		fmt.Println("Receiver busy. Try again.")
-	}
-}
-func gamePID() uint32 {
+// Use the same process snapshot for launch detection and for matching the
+// foreground PID. No process handle is needed for either check.
+func gameProcess(match uint32) (uint32, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer windows.CloseHandle(snap)
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), "StarCitizen.exe") {
-			return e.ProcessID
+		if (match == 0 || match == e.ProcessID) && strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), "StarCitizen.exe") {
+			return e.ProcessID, nil
 		}
 	}
-	return 0
+	if err == windows.ERROR_NO_MORE_FILES {
+		return 0, nil
+	}
+	return 0, err
+}
+
+func gamePID() uint32 {
+	pid, _ := gameProcess(0)
+	return pid
+}
+
+func foregroundPID(h win.HWND) uint32 {
+	var pid uint32
+	if h == 0 || win.GetForegroundWindow() != h || win.GetWindowThreadProcessId(h, &pid) == 0 {
+		return 0
+	}
+	return pid
+}
+
+func capture() error {
+	if !listening.Load() {
+		return fmt.Errorf("pair a receiver first")
+	}
+	h := win.GetForegroundWindow()
+	pid := foregroundPID(h)
+	if pid == 0 {
+		return fmt.Errorf("cannot identify the foreground window")
+	}
+	verified, err := gameProcess(pid)
+	if err != nil {
+		return fmt.Errorf("cannot verify the game process: %w", err)
+	}
+	if verified != pid {
+		return fmt.Errorf("focus Star Citizen and try again")
+	}
+	var rect win.RECT
+	var origin win.POINT
+	if !win.GetClientRect(h, &rect) || !win.ClientToScreen(h, &origin) {
+		return fmt.Errorf("cannot read the game window bounds")
+	}
+	if rect.Right <= 0 || rect.Bottom <= 0 || int64(rect.Right)*int64(rect.Bottom) > 40000000 {
+		return fmt.Errorf("unsupported game window size %d x %d", rect.Right, rect.Bottom)
+	}
+	if foregroundPID(h) != pid {
+		return fmt.Errorf("game lost focus before capture")
+	}
+	img, err := screenshot.Capture(int(origin.X), int(origin.Y), int(rect.Right), int(rect.Bottom))
+	if err != nil {
+		return fmt.Errorf("Windows capture failed: %w. Try borderless mode", err)
+	}
+	var after win.POINT
+	var bounds win.RECT
+	if foregroundPID(h) != pid || !win.ClientToScreen(h, &after) || after != origin || !win.GetClientRect(h, &bounds) || bounds != rect {
+		return fmt.Errorf("focus or window size changed during capture. Keep SC active")
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 92}); err != nil {
+		return fmt.Errorf("JPEG encoding failed: %w", err)
+	}
+	if b.Len() > 16<<20 {
+		return fmt.Errorf("capture exceeds 16 MiB")
+	}
+	select {
+	case images <- b.Bytes():
+		fmt.Printf("  Game capture queued: %d x %d, %d KiB.\n", rect.Right, rect.Bottom, b.Len()/1024)
+		return nil
+	case <-time.After(time.Second):
+		return fmt.Errorf("receiver busy or disconnected. Check Link")
+	}
 }
 
 func main() {
@@ -123,7 +145,7 @@ func main() {
 	for i, l := range listeners {
 		go servers[i].Serve(l)
 	}
-	fmt.Println("  Ctrl+Alt+F8 captures the foreground SC window, including overlays.")
+	fmt.Println("  Link 2.2.1 · Capture only the active SC window, including overlays.")
 	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
 	fmt.Println("  No input needed for screenshots. Close this window to stop.")
 	passwords := make(chan string)
@@ -140,16 +162,43 @@ func main() {
 		}
 	}()
 	go watchGame(context.Background(), gamePID, passwords, monitor, 2*time.Second)
-	ok, _, _ := u.NewProc("RegisterHotKey").Call(0, 1, 0x4003, 0x77)
-	if ok == 0 {
-		fmt.Println("Hotkey unavailable. Close conflicting apps and restart Link.")
+	keys := []struct {
+		name           string
+		modifiers, key uintptr
+	}{
+		{"Ctrl+Alt+F8", 0x4003, 0x77},
+		{"Ctrl+Alt+Shift+H", 0x4007, 0x48},
+	}
+	registered := make(map[uintptr]string)
+	for i, k := range keys {
+		id := uintptr(i + 1)
+		ok, _, err := u.NewProc("RegisterHotKey").Call(0, id, k.modifiers, k.key)
+		if ok == 0 {
+			fmt.Printf("  %s unavailable: %v\n", k.name, err)
+			continue
+		}
+		defer u.NewProc("UnregisterHotKey").Call(0, id)
+		registered[id] = k.name
+		fmt.Println("  Screenshot hotkey ready:", k.name)
+	}
+	if len(registered) == 0 {
+		fmt.Println("  Both shortcuts unavailable. Close conflicting apps and restart Link.")
 		select {}
 	}
-	defer u.NewProc("UnregisterHotKey").Call(0, 1)
 	var msg win.MSG
-	for win.GetMessage(&msg, 0, 0, 0) > 0 {
-		if msg.Message == 0x312 && msg.WParam == 1 {
-			capture()
+	for {
+		result := win.GetMessage(&msg, 0, 0, 0)
+		if result == 0 {
+			return
+		}
+		if result < 0 {
+			log.Fatal("Windows message loop failed. Restart Link.")
+		}
+		if name, ok := registered[msg.WParam]; msg.Message == win.WM_HOTKEY && ok {
+			fmt.Println("  Hotkey received:", name)
+			if err := capture(); err != nil {
+				fmt.Println("  No image sent:", err)
+			}
 		}
 	}
 }
