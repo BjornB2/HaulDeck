@@ -1,0 +1,59 @@
+.hold{display:grid;gap:1rem;margin-block:1rem;scroll-margin-top:100px;min-width:0}
+.hold>*{min-width:0}
+.hold .card-header{align-items:center}
+.hold .card-header strong{font:700 .96rem monospace;color:#54ebd4;text-align:right}
+.hold-meter{display:flex;height:8px;overflow:hidden;background:#213442;border-radius:4px}
+.hold-meter i:first-child{background:#54ebd4}
+.hold-meter i:nth-child(2){background:#5495ce}
+.hold-meter i:last-child{background:repeating-linear-gradient(45deg,#ffbf65 0 2px,#534639 2px 6px)}
+.hold-totals,.map-tools,.hd-pair,.accounting,.flight-status{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}
+.hold-totals{justify-content:space-between;font:600 .85rem monospace;color:#b9cbda}
+.hold-totals span:first-child{color:#54ebd4}
+.hold-totals span:nth-child(2){color:#85bdea}
+.hold-totals span:nth-child(3),.hold-note{color:#ffbf65}
+.hold-note{padding:.75rem;border-left:3px solid;background:#332922;font-size:.92rem}
+.hold-columns{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(265px,1fr);gap:1rem}
+.hold-canvas{padding:1rem;border:1px solid #26435a;background:radial-gradient(ellipse at 50% 50%,#18314388,transparent 70%),repeating-linear-gradient(#25455833 0 1px,transparent 1px 28px),repeating-linear-gradient(90deg,#25455833 0 1px,transparent 1px 28px),#07131d;border-radius:7px;min-width:0;text-align:center}
+.map-tools select{width:auto;min-width:118px}
+.map-tools button,.map-tools select{font-size:.84rem;min-height:36px;padding-block:.5rem}
+.map-tools button[aria-pressed=true]{color:#091d24;background:#54ebd4}
+.map-view svg{height:clamp(290px,48vh,660px);width:100%;margin-block:.6rem}
+.map-view g{transition:opacity .15s}
+.map-view g.dim{opacity:.08}
+.map-view g:hover{opacity:1;filter:brightness(1.3)}
+.manifest{max-height:62vh;overflow:auto;min-width:0}
+.manifest .eyebrow{margin:.75rem 0}
+.manifest details{border-bottom:1px solid #254050;padding:.4rem;background:#0a172366}
+.manifest summary{display:flex;align-items:center;gap:.65rem;color:#edf6ff;font-size:.95rem;overflow-wrap:anywhere}
+.manifest summary b{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:5px;color:#071521;background:var(--cargo)}
+.manifest summary em{margin-left:auto;color:var(--cargo);font:600 .76rem monospace;white-space:nowrap}
+.manifest small,.hold small,.flight-status small,.hd-pair small{display:block;color:#9fb7cb;line-height:1.55;font-weight:450}
+.manifest details[open]{border-left:3px solid var(--cargo)}
+.hd-pair label{flex:1;min-width:118px}
+.hd-pair select{font-size:.85rem}
+.flight-status,.accounting{padding:.85rem 1rem;margin-bottom:1rem;border:1px solid #24445a;border-radius:8px;background:#102234;justify-content:space-between}
+.accounting strong{font-size:1.1rem;display:block}
+.accounting span{color:#9bb2c8;font-size:.83rem}
+.pin-stop{font-size:.75rem}
+.topbar .deck-tools button{font-size:.85rem;min-height:36px;padding:.5rem .85rem}
+#hd-menu{width:min(94vw,480px)}
+#hd-menu>*{margin-bottom:.75rem}
+#hd-menu button,#hd-menu a{display:block;width:100%;text-align:left;color:#c6f4f4}
+#hd-menu a{padding:.5rem}
+#hd-menu small{display:block;color:#b4cadb}
+#hd-menu [hidden]{display:none}
+#telemetry:empty{display:none}
+#telemetry{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;overflow-wrap:anywhere;color:#b7d3e2;border-left:2px solid #54ebd4;padding:.65rem;margin-bottom:1rem}
+#telemetry strong{color:#54ebd4}
+body.cockpit .screen-dashboard>:not(.flight-grid,.hold,.flight-status),body.cockpit .flight-grid .form-card,body.cockpit .flight-grid .destination-row:not(:first-child){display:none}
+body.cockpit .flight-grid{display:block}
+@media(min-width:1000px){.screen-load{width:min(1440px,96%)}.flight-grid .form-card{gap:.65rem}.flight-grid .destinations-card{max-height:80vh}}
+@media(max-width:760px){.hold-columns{grid-template-columns:minmax(0,1fr)}.hold-canvas{padding:.5rem}.map-tools{gap:.25rem}.map-tools button{padding-inline:.6rem}.hold{padding:.8rem}.topbar{flex-wrap:wrap}.manifest{max-height:none}.deck-tools{justify-content:flex-end}.hold h2{font-size:1.1rem}.map-view svg{height:330px}.topbar .deck-tools{flex-basis:auto}.topbar .deck-tools button{font-size:.75rem;padding:.4rem .55rem}.flight-grid{grid-template-columns:minmax(0,1fr)}}
+
+.map-key,.eta small{color:#92aabc;font-size:.81rem;line-height:1.55}
+.eta summary{font-size:.83rem;padding:.3rem 0}
+#hd-menu a{overflow-wrap:anywhere}
+.hold summary::after{content:"＋";color:#92aabc}
+.hold details[open] summary::after{content:"−"}
+[data-demo]{margin-top:.75rem}
+@media(max-width:580px){.destinations-card>.card-header{flex-wrap:wrap;gap:.45rem}}

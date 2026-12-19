@@ -1,6 +1,12 @@
-import { capturePanel, bindCapture } from "./capture.js?v=50";
-import { freightRows, handIn } from "./freight.js?v=50";
-import { getRouteChecklist } from "./route-planner.js?v=50";
+import {initLink,openLink} from "./link.js?v=51";
+import {updateCrew,openCrew} from "./crew.js?v=51";
+import {readBackup} from "./backup.js?v=51";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=51";
+import {mapPanel, bindMap, shipControls} from "./map.js?v=51";
+import {homeHero} from "./home.js?v=51";
+import { capturePanel, bindCapture } from "./capture.js?v=51";
+import { freightRows, handIn } from "./freight.js?v=51";
+import { getRouteChecklist } from "./route-planner.js?v=51";
 
 const DB_NAME = "hauldeck";
 const STORE_NAME = "app";
@@ -31,6 +37,7 @@ let state = {
   undo: null,
 };
 
+let telemetry=null, pendingImage=null;
 boot();
 
 document.addEventListener("paste", event => {
@@ -38,13 +45,24 @@ document.addEventListener("paste", event => {
   const image = [...event.clipboardData.files].find(file => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
+  receiveImage(image);
+});
+
+function receiveImage(image) {
+  if(!["dashboard","contract"].includes(state.screen.name)||document.querySelector("dialog[open]")){
+    pendingImage=image;
+    updateTelemetry();
+    return;
+  }
   if (state.screen.name === "dashboard") {
     state.screen = {name:"contract",sessionId:state.screen.sessionId};
     render();
     window.scrollTo(0,0);
   }
+  pendingImage=null;
   bindCapture(state.catalogs,image);
-});
+  updateTelemetry();
+}
 
 async function boot() {
   try {
@@ -53,6 +71,7 @@ async function boot() {
     extendCatalog(data.extraLocations || [], data.extraCommodities || []);
     render();
     registerServiceWorker();
+    initLink({onImage:receiveImage,onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
   } catch (error) {
     app.innerHTML = `<main class="empty-state danger"><h1>HaulDeck could not start</h1><p>${escapeHtml(error.message)}</p></main>`;
   }
@@ -72,7 +91,11 @@ function createSession() {
     id: createId("session"),
     name: `Hauling Run ${new Date().toLocaleDateString()}`,
     status: "active",
-    shipCapacityScu: 0,
+    ship: state.data.settings.ship || "",
+    openAccess: ["External","Lift"].includes(ships[state.data.settings.ship]?.[0]),
+    spacing: state.data.settings.spacing || "Balanced",
+    beam: state.data.settings.beam || "Ship tractor",
+    shipCapacityScu: capacity(state.data.settings.ship),
     startLocation: "",
     routeLocation: "",
     createdAt: now,
@@ -128,6 +151,7 @@ function createCargoItem(draft, existing) {
     commodity: draft.commodity.trim(),
     dropoffLocation: draft.dropoffLocation.trim(),
     quantityScu: Number(draft.quantityScu),
+    boxLimit: Number(draft.boxLimit)||32,
     loadedScu: existing?.loadedScu ?? 0,
     unloadedScu: existing?.unloadedScu ?? 0,
     assignedZoneId: assignedZoneIds[0],
@@ -179,6 +203,7 @@ function normalizeCargoItem(item) {
   return {
     id: item.id || createId("item"),
     pickupLocation: String(item.pickupLocation || "").trim(),
+    boxLimit: Number(item.boxLimit)||32,
     commodity: String(item.commodity ?? "").trim(),
     dropoffLocation: String(item.dropoffLocation ?? "").trim(),
     quantityScu,
@@ -219,7 +244,15 @@ function render() {
   app.innerHTML = `
     <div class="app-shell">
       ${renderTopbar(session)}
-      <main class="screen-${state.screen.name}">${renderScreen(session)}</main>
+      <main class="screen-${state.screen.name}"><div id="telemetry"></div>${renderScreen(session)}</main>
+      <dialog id="hd-menu">
+        <h2>Flight tools</h2>
+        <button data-export>Download backup</button>
+        <button data-import>Import runs</button><input type="file" accept=".json" hidden id="backup-file">
+        <small>Import adds copies of your runs. Existing runs are kept.</small>
+        <a href="https://github.com/BjornB2/HaulDeck/releases/latest" target="_blank" rel="noopener">Download desktop &amp; Windows Link ↗</a>
+        <button data-close>Close</button>
+      </dialog>
       <dialog id="catalog-dialog">
         <form class="form-grid">
           <h3 class="wide">Add to local catalog</h3>
@@ -231,6 +264,12 @@ function render() {
     </div>
   `;
   bindEvents();
+  updateTelemetry();
+  updateCrew(session);
+  if(pendingImage && session && state.screen.name==="dashboard" && !document.querySelector("dialog[open]")) {
+    const file=pendingImage;pendingImage=null;receiveImage(file);return;
+  }
+  if (app.querySelector(".hold")) bindMap(session,routeFor(session));
   bindCapture(state.catalogs);
 }
 
@@ -239,9 +278,13 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck 2.0 · SC 5.0</p>
+        <p class="eyebrow">HaulDeck 2.1 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
+      <nav class="deck-tools">
+        ${state.screen.name==="dashboard"?`<button class="ghost" data-cockpit>${document.body.classList.contains("cockpit")?"Full deck":"Cockpit"}</button><button class="ghost" data-crew>Crew</button>`:""}
+        <button class="ghost" data-link>Link</button><button class="ghost" data-menu>Tools</button>
+      </nav>
     </header>
   `;
 }
@@ -259,13 +302,9 @@ function renderScreen(session) {
 function renderHome() {
   const sessions = state.data.sessions.filter((session) => state.showArchived || session.status === "active");
   return `
-    <section class="hero-panel">
-      <div>
-        <p class="eyebrow">Offline cargo run organizer</p>
-        <h2>Plan a run. Track every delivery.</h2>
-      </div>
-      <button class="primary" data-action="new-session">New run</button>
-    </section>
+    ${homeHero()}
+    <button data-demo class="secondary">Explore a sample Ironclad run →</button>
+    ${earnings(state.data.sessions)}
     <section class="toolbar">
       <label class="toggle"><input type="checkbox" data-action="toggle-archived" ${state.showArchived ? "checked" : ""}><span>Show archived</span></label>
     </section>
@@ -302,21 +341,28 @@ function renderDashboard(session) {
   const unloadedScu = cargo.reduce((total, row) => total + row.item.unloadedScu, 0);
   const totalReward = active.reduce((total, contract) => total + (contract.rewardAuec ?? 0), 0);
   const destinations = new Set(cargo.map((row) => row.item.dropoffLocation)).size;
-  const warnings = getWarnings(session);
+  const stops=routeFor(session);
+  const warnings = getWarnings(session,stops);
   return `
+    ${stops.length?`<section class="flight-status"><div><p class="eyebrow">Next · ${stops[0].statusLabel} · ${stops[0].workScu} SCU</p><h2>${escapeHtml(stops[0].name)}</h2></div>
+    <div><small>${aboard(session)} SCU aboard · ${stops.length} stops</small><small>${totalScu?Math.round(unloadedScu/totalScu*100):0}% delivered</small></div>
+    ${session.routeLocation && session.routeLocation!==stops[0].name ? `<button data-depart class="secondary">${session.departure?"Cancel timer":"Start flight timer"}</button>`:""}
+    <button class="primary" data-action="go-actions" data-location="${escapeAttribute(stops[0].name)}">Open stop</button></section>`:""}
     <div class="flight-grid"><section class="card form-card">
+      ${shipControls(session)}
       <label>Hauling run name<input value="${escapeAttribute(session.name)}" data-action="rename-session" data-session-id="${session.id}"></label>
       ${renderStartLocationField(session)}
-      <div class="field-group">
+      <div class="field-group" style="${session.ship?"display:none":""}">
         <label for="ship-capacity">Ship max SCU</label>
         <input id="ship-capacity" value="${escapeAttribute(session.shipCapacityScu || "")}" inputmode="numeric" data-action="ship-capacity" data-session-id="${session.id}" placeholder="Optional" aria-describedby="ship-capacity-hint">
         <span id="ship-capacity-hint" class="field-hint">Keep a safety margin: combo contracts and container sizes may not pack perfectly.</span>
       </div>
       <button class="primary full-width deck-primary-action" data-nav="contract" data-session-id="${session.id}">Add contract</button>
       <span class="paste-tip">Or paste a screenshot here with Ctrl + V</span>
-      <button class="secondary full-width deck-secondary-action" data-nav="zones" data-session-id="${session.id}">Zones</button>
+      ${session.ship?'<button class="secondary" data-grid>View cargo grid ↓</button>':`<button class="secondary full-width deck-secondary-action" data-nav="zones" data-session-id="${session.id}">Zones</button>`}
     </section>
-    ${renderRouteChecklist(session) || '<section class="empty-state"><h2>No pending stops</h2><p>Add a contract to plan your next trip.</p></section>'}</div>
+    ${renderRouteChecklist(session) || (activeContracts.length?'<section class="empty-state"><h2>Check cargo capacity</h2><p>No feasible next stop was found.</p></section>':'<section class="empty-state"><h2>No pending stops</h2><p>Add a contract to plan your next trip.</p></section>')}</div>
+    ${mapPanel(session,stops)}
     <section class="summary-grid">
       ${summary("Contracts", active.length)}
       ${summary("Lines", cargo.length)}
@@ -326,6 +372,8 @@ function renderDashboard(session) {
       ${summary("Reward", `${totalReward.toLocaleString()} aUEC`)}
     </section>
     ${renderWarnings(warnings)}
+    ${earnings([session])}
+    ${session.log?.length?`<details class="card"><summary>Stop history · ${session.log.length}</summary>${session.log.slice().reverse().map(v=>`<p>${escapeHtml(v.name)} · ${new Date(v.time).toLocaleString()} · ${v.aboard} SCU aboard</p>`).join("")}</details>`:""}
     ${session.contracts.length ? `<h3 class="section-title">Contracts</h3>` : ""}
     ${activeContracts.length ? `<section class="stack">${activeContracts.map((contract) => renderContractCard(session, contract)).join("")}</section>` : session.contracts.length ? `
       <section class="empty-state compact-empty"><h2>No active contracts</h2><p>Completed contracts are tucked away below.</p></section>
@@ -434,6 +482,8 @@ function renderContractForm(session) {
           <button class="secondary add-line-button" type="button" data-action="add-cargo-line" aria-label="Add cargo line" title="Add cargo line">+</button>
         </section>
       </form>
+      <div id="advice" role="status"></div>
+      <button type="button" class="secondary" data-advice>Check fit &amp; route impact</button>
       <div class="button-row sticky-actions">
         <button class="secondary" data-nav="dashboard" data-session-id="${session.id}">Cancel</button>
         <button class="primary" data-action="save-contract" data-session-id="${session.id}" data-contract-id="${contract?.id ?? ""}">Save contract</button>
@@ -442,14 +492,17 @@ function renderContractForm(session) {
   `;
 }
 
+const routeCache=new WeakMap();
+function routeFor(session) {
+  const startLocation=getRouteOrigin(session);
+  const old=routeCache.get(session);
+  if(old && old.startLocation===startLocation)return old.stops;
+  const stops=getRouteChecklist(session,{startLocation,zoneName,getLocationSystem,travel:travelHistory(),forceStartStop:!session.pinnedStop});
+  routeCache.set(session,{startLocation,stops});
+  return stops;
+}
 function renderRouteChecklist(session) {
-  const routeOrigin = getRouteOrigin(session);
-  const stops = getRouteChecklist(session, {
-    startLocation: routeOrigin,
-    zoneName,
-    getLocationSystem,
-    forceStartStop: true,
-  });
+  const stops=routeFor(session);
   if (!stops.length) return "";
   const showSystems = new Set(stops.map((stop) => getLocationSystem(stop.name)).filter(Boolean)).size > 1;
 
@@ -459,7 +512,10 @@ function renderRouteChecklist(session) {
         <div>
           <p class="eyebrow">Route</p>
           <h2>Stop plan</h2>
+          <details class="eta"><summary>~${Math.ceil(stops.reduce((n,v)=>n+v.estimate,0)/60)} min · ${stops.filter(v=>v.measured).length} timed legs</summary>
+          <small>Uses your recorded departures and arrivals. Unknown legs assume 5 min locally or 15 min across systems. Adds 2 min per stop plus 2 seconds per SCU handled.</small></details>
         </div>
+        <button data-optimize class="compact-button">Optimize</button>
         <span class="pill">${stops.length} stop${stops.length === 1 ? "" : "s"}</span>
       </div>
       <div class="destination-list">
@@ -480,6 +536,7 @@ function renderRouteChecklist(session) {
               ${stop.zoneLimit ? `<span>Zone slots aboard: ${stop.onboardDestinationsAfter}/${stop.zoneLimit}</span>` : ""}
               ${stop.capacityScu ? `<span class="${stop.overCapacity ? "capacity-danger" : "capacity-ok"}">Max ${stop.capacityScu}</span>` : ""}
             </div>
+            <button class="pin-stop compact-button" data-pin="${escapeAttribute(stop.name)}">${session.pinnedStop===stop.name?"Unpin": "Make next"}</button>
             <button class="primary full-width destination-action" data-action="go-actions" data-location="${escapeAttribute(stop.name)}">I am here now</button>
           </article>
         `).join("")}
@@ -503,7 +560,8 @@ function renderCargoLineEditor(session, item, index, itemCount) {
       ${field("Drop-off", "itemDropoffLocation", item.dropoffLocation, "locations")}
       ${field("Commodity", "itemCommodity", item.commodity, "commodities")}
       ${field("Quantity SCU", "itemQuantityScu", item.quantityScu ?? 1, "", "text", "1", "", "", "numeric")}
-      <label>Zone<select name="itemAssignedZoneId" ${zoneLocked ? "disabled" : ""}>
+      <label>Largest crate<select name="boxLimit">${[32,24,16,8,4,2,1].map(n=>`<option value="${n}" ${n===(item.boxLimit||32)?"selected":""}>${n} SCU${n===32?" · Auto":""}</option>`).join("")}</select></label>
+      <label style="${session.ship?"display:none":""}">Zone<select name="itemAssignedZoneId" ${zoneLocked ? "disabled" : ""}>
         <option value="">Auto assign</option>
         ${session.zones.map((zone) => `<option value="${zone.id}" ${zone.id === item.assignedZoneId ? "selected" : ""}>${escapeHtml(zone.name)}</option>`).join("")}
       </select>${zoneLocked ? `<input type="hidden" name="itemAssignedZoneId" value="${escapeAttribute(item.assignedZoneId ?? "")}">` : ""}</label>
@@ -527,8 +585,13 @@ function renderActionsMode(session) {
     return map;
   }, {}));
   const loadRows = getLoadRows(session);
+  if(session.ship){
+    const sequence=planHold(session,routeFor(session)).items.filter(i=>i.next).sort((a,b)=>b.order-a.order);
+    const rank=id=>sequence.findIndex(i=>i.id===id);
+    loadRows.sort((a,b)=>(rank(a.item.id)<0?Infinity:rank(a.item.id))-(rank(b.item.id)<0?Infinity:rank(b.item.id)));
+  }
   const groups = Object.values(loadRows.reduce((map, row) => {
-    const key = row.contract.id;
+    const key = session.ship?row.item.id:row.contract.id;
     map[key] ??= { contract: row.contract, rows: [] };
     map[key].rows.push(row);
     return map;
@@ -541,6 +604,7 @@ function renderActionsMode(session) {
         <button class="secondary" data-nav="dashboard" data-session-id="${session.id}">Done</button>
       </div>
     </section>
+    ${session.ship?mapPanel(session,routeFor(session)):""}
     ${unloadGroups.length ? `
       <section class="stack">
         <h3 class="section-title">Unload here first</h3>
@@ -556,7 +620,7 @@ function renderActionsMode(session) {
           <section class="action-contract-group">
             <div class="contract-group-heading">
               <div>
-                <p class="eyebrow">Load contract ${index + 1}</p>
+                <p class="eyebrow">${session.ship?"Cargo line":"Load contract"} ${index + 1}</p>
                 <h3>${escapeHtml(contract.contractName || `${actionLocation} pickup`)}</h3>
               </div>
               <span class="pill contract-scu-pill">${getRemainingScu(rows)} SCU</span>
@@ -628,7 +692,7 @@ function renderCargoElevatorHint() {
 function renderProgressCard(session, contract, item, mode) {
   const isLoad = mode === "load";
   const value = isLoad ? item.loadedScu : item.unloadedScu;
-  const max = isLoad ? item.quantityScu : item.loadedScu;
+  const max = isLoad ? session.ship ? value+plannedAmount(session,item.id) : item.quantityScu : item.loadedScu;
   const label = isLoad ? "Loaded SCU" : "Unloaded SCU";
   const zoneColor = zoneAccent(session, getItemZoneIds(item)[0]);
   return `
@@ -651,8 +715,8 @@ function renderProgressCard(session, contract, item, mode) {
         <label><span>${label}</span><input type="number" min="0" max="${max}" value="${value}" data-action="set-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}"></label>
         <button data-action="step-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}" data-delta="1">+</button>
       </div>
-      <button class="primary full-width" ${!isLoad && item.loadedScu === 0 ? "disabled" : ""} data-action="max-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}">
-        Mark fully ${isLoad ? "loaded" : "unloaded"}
+      <button class="primary full-width" ${(!isLoad && item.loadedScu === 0) || (isLoad && max===value) ? "disabled" : ""} data-action="max-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}">
+        ${isLoad&&session.ship ? (max>value?`Load ${max-value} SCU`:"Deferred") : isLoad?"Mark fully loaded":"Mark fully unloaded"}
       </button>
     </article>
   `;
@@ -695,6 +759,11 @@ function renderZones(session) {
 
 function bindEvents() {
   bindCatalog();
+  bindTools();
+  app.querySelector("[data-grid]")?.addEventListener("click",()=>app.querySelector(".hold").scrollIntoView({behavior:"smooth"}));
+  app.querySelectorAll("[data-setting]").forEach(el=>el.onchange=()=>changeSetting(el.dataset.setting,el.value));
+  app.querySelector("[data-flip]")?.addEventListener("click",()=>changeSetting("reverse",!getCurrentSession().reverse));
+  app.querySelectorAll("[data-pin]").forEach(el=>el.onclick=()=>changeSetting("pinnedStop",el.dataset.pin===getCurrentSession().pinnedStop?"":el.dataset.pin));
   const freight = app.querySelector("#freight");
   if (freight) {
     const amounts = () => [...freight.querySelectorAll("input")].map(input => input.valueAsNumber);
@@ -717,6 +786,7 @@ function bindEvents() {
       const name = element.dataset.nav;
       const sessionId = element.dataset.sessionId;
       const contractId = element.dataset.contractId;
+      if(name==="home" || sessionId!==state.screen.sessionId){state.activeLocation="";document.body.classList.remove("cockpit");}
       state.screen = name === "home" ? { name } : { name, sessionId, contractId: contractId || undefined };
       render();
       if (name === "contract") window.scrollTo({ top: 0, behavior: "instant" });
@@ -734,7 +804,7 @@ function bindEvents() {
     if (action === "toggle-archive") element.addEventListener("click", () => toggleArchive(element.dataset.sessionId));
     if (action === "rename-session") element.addEventListener("change", (event) => renameSession(element.dataset.sessionId, event.currentTarget.value));
     if (action === "ship-capacity") element.addEventListener("change", (event) => updateShipCapacity(element.dataset.sessionId, event.currentTarget.value));
-    if (action === "ship-capacity") element.addEventListener("blur", (event) => updateShipCapacity(element.dataset.sessionId, event.currentTarget.value));
+
     if (action === "ship-capacity") element.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
@@ -828,27 +898,60 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-v49",
+    appVersion: "hauldeck-2.1.0",
     routeOrigin,
     activeLocation: state.activeLocation,
-    routePlan: getRouteChecklist(session, {
-      startLocation: routeOrigin,
-      zoneName,
-      getLocationSystem,
-      forceStartStop: true,
-    }),
+    routePlan: routeFor(session),
     session,
   };
 }
 
 async function createNewSession() {
+  state.activeLocation="";
   const session = createSession();
   await persist({ ...state.data, sessions: [session, ...state.data.sessions] });
   state.screen = { name: "dashboard", sessionId: session.id };
   render();
 }
 
+function plannedAmount(s,id) {
+  return planHold(s,routeFor(s)).boxes.filter(b=>b.id===id&&b.phase==="next").reduce((n,b)=>n+b.size,0);
+}
+
+async function changeSetting(key,value) {
+  const old=getCurrentSession();
+  let s={...old,[key]:value,updatedAt:new Date().toISOString()};
+  if(key==="ship"){
+    if(aboard(old) && !confirm("Cargo is already aboard. Estimate its position using this profile?")) return render();
+    s.estimated=!!aboard(old);
+    s.pins=[];
+    s.reverse=false;
+    s.openAccess=["Lift","External"].includes(ships[value]?.[0]);
+    s.shipCapacityScu=capacity(value)||old.manualCapacity||0;
+    if(!old.ship) {
+      s.manualCapacity=old.shipCapacityScu;
+      s.manualZones=old.zones;
+      s.manualAssignments=Object.fromEntries(cargo(old).map(i=>[i.id,getItemZoneIds(i)]));
+    }
+    s.zones=value?[]:s.manualZones||createDefaultZones();
+    if(!value) s.contracts=s.contracts.map(c=>({...c,items:c.items.map(item=>{
+      const ids=s.manualAssignments?.[item.id]||[];
+      return {...item,assignedZoneIds:ids,assignedZoneId:ids[0]};
+    })}));
+  }
+  if(["ship","spacing","beam"].includes(key)) state.data.settings[key]=value;
+  state.undo=null;
+  await saveSession(s);
+}
+
 async function saveSession(session) {
+  const complete=session.contracts.some(c=>c.status==="delivered") && session.contracts.every(isCompletedContract);
+  session={...session,completedAt:complete?session.completedAt||Date.now():null};
+  if(session.ship) {
+    session=assignSections(session,ZONE_PALETTE);
+    session.pins=aboard(session)?planHold(session,routeFor(session)).boxes.filter(b=>b.phase==="loaded"):[];
+    if(!aboard(session))session.estimated=false;
+  }
   await persist({ ...state.data, sessions: state.data.sessions.map((item) => item.id === session.id ? normalizeSession(session) : item) });
   render();
 }
@@ -903,7 +1006,10 @@ async function goToActions(location) {
   const session = getCurrentSession();
   const nextLocation = location.trim();
   if (!session || !nextLocation) return;
-  await saveSession(autoAssignZonesForLocation({ ...session, routeLocation: nextLocation }, nextLocation));
+  const log=[...(session.log||[])];
+  if(log.at(-1)?.name!==nextLocation)log.push({name:nextLocation,time:Date.now(),aboard:aboard(session),departure:session.departure});
+  state.undo=null;
+  await saveSession(autoAssignZonesForLocation({ ...session, log, departure:null, pinnedStop:session.pinnedStop===nextLocation?"":session.pinnedStop, routeLocation: nextLocation }, nextLocation));
   state.activeLocation = nextLocation;
   state.screen = { name: "load", sessionId: session.id };
   render();
@@ -973,7 +1079,6 @@ async function deleteContract(sessionId, contractId) {
 async function setProgress(contractId, itemId, mode, value) {
   const session = getCurrentSession();
   if (!session) return;
-  pushUndo(session);
   const contracts = session.contracts.map((contract) => {
     if (contract.id !== contractId) return contract;
     return normalizeContract({
@@ -987,6 +1092,21 @@ async function setProgress(contractId, itemId, mode, value) {
     });
   });
   const nextSession = { ...session, contracts, updatedAt: new Date().toISOString() };
+  if(session.ship && mode==="load") {
+    const delta=aboard(nextSession)-aboard(session);
+    if(delta>0){
+      const plan=planHold(session,routeFor(session));
+      const available=plan.boxes.filter(b=>b.id===itemId && b.phase==="next");
+      if(delta>available.reduce((n,b)=>n+b.size,0)) {
+        alert("This exceeds the planned pickup. Unload first or check the current stop and free space.");
+        return;
+      }
+      let left=delta;
+      nextSession.pins=[...plan.boxes.filter(b=>b.phase==="loaded")];
+      for(const b of available) if(b.size<=left){nextSession.pins.push({...b,phase:"loaded"});left-=b.size}
+    }
+  }
+  pushUndo(session);
   await saveSession(nextSession);
 }
 
@@ -1000,7 +1120,9 @@ function stepProgress(contractId, itemId, mode, delta) {
 function maxProgress(contractId, itemId, mode) {
   const row = findCargoLine(contractId, itemId);
   if (!row) return;
-  setProgress(contractId, itemId, mode, mode === "load" ? row.item.quantityScu : row.item.loadedScu);
+  const s=getCurrentSession();
+  const max=mode==="load"&&s.ship?row.item.loadedScu+plannedAmount(s,itemId):row.item.quantityScu;
+  setProgress(contractId, itemId, mode, mode === "load" ? max : row.item.loadedScu);
 }
 
 async function maxUnloadZone(zoneId) {
@@ -1065,6 +1187,7 @@ async function assignZone(contractId, itemId, zoneId) {
 }
 
 function autoAssignZones(session, options = {}) {
+  if (session.ship) return assignSections(session,ZONE_PALETTE);
   const { touch = true } = options;
   const destinationZoneLoads = new Map();
   const zoneAssignments = new Map();
@@ -1105,6 +1228,7 @@ function autoAssignZones(session, options = {}) {
 }
 
 function autoAssignZonesForLocation(session, location) {
+  if (session.ship) return assignSections(session,ZONE_PALETTE);
   const destinationZoneLoads = new Map();
   const zoneAssignments = new Map();
   const onboardZoneIdsByDestination = new Map();
@@ -1278,12 +1402,14 @@ function getZoneTargetScu(session) {
   return capacity / zones;
 }
 
-function getWarnings(session) {
+function getWarnings(session,stops=routeFor(session)) {
   const warnings = [];
   const cargo = allCargo(session).filter(({ contract }) => contract.status !== "cancelled");
+  if(stops.reduce((n,stop)=>n+stop.unloadScu,0)<cargo.reduce((n,r)=>n+r.item.quantityScu-r.item.unloadedScu,0))
+    warnings.push({level:"warning",message:"Incomplete route. Check the ship, zones and remaining cargo."});
   const unassigned = cargo.filter((row) => !getItemZoneIds(row.item).length);
   if (unassigned.length) warnings.push({ level: "warning", message: `${unassigned.length} cargo line${unassigned.length === 1 ? "" : "s"} have unassigned cargo.` });
-  const zoneLimitedStops = getRouteChecklist(session, { startLocation: getRouteOrigin(session), zoneName, getLocationSystem, forceStartStop: true }).filter((stop) => stop.zoneLimited);
+  const zoneLimitedStops = stops.filter((stop) => stop.zoneLimited);
   if (zoneLimitedStops.length) warnings.push({ level: "info", message: `Route adjusted for ${session.zones.length} cargo zones. Add one more cargo zone for further optimized routing for this trip.` });
   return warnings;
 }
@@ -1328,23 +1454,23 @@ async function loadData() {
   return new Promise((resolve, reject) => {
     const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(DATA_KEY);
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(normalizeData(request.result));
+    request.onsuccess = () => {db.close();resolve(normalizeData(request.result))};
   });
 }
 
 async function persist(data) {
-  state.data = normalizeData(data);
+  const normalized=normalizeData(data);
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).put(state.data, DATA_KEY);
-    transaction.oncomplete = () => resolve();
+    transaction.objectStore(STORE_NAME).put(normalized, DATA_KEY);
+    transaction.oncomplete = () => {state.data=normalized;db.close();resolve()};
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
 function registerServiceWorker() {
-  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  if ("serviceWorker" in navigator && ["https:","http:"].includes(location.protocol)) {
     navigator.serviceWorker.register("./service-worker.js").catch(() => {});
   }
 }
@@ -1365,6 +1491,7 @@ function collectDraftFromForm() {
       pickupLocation: row.querySelector('[name="itemPickup"]').value,
       dropoffLocation: row.querySelector('[name="itemDropoffLocation"]')?.value ?? "",
       commodity: row.querySelector('[name="itemCommodity"]')?.value ?? "",
+      boxLimit: Number(row.querySelector('[name="boxLimit"]')?.value)||32,
       quantityScu: row.querySelector('[name="itemQuantityScu"]')?.value ?? "1",
       assignedZoneId: row.querySelector('[name="itemAssignedZoneId"]')?.value ?? "",
     })),
@@ -1643,6 +1770,7 @@ function createDefaultZones() {
 function normalizeZones(zones) {
   const source = zones?.length ? zones : createDefaultZones();
   return source.map((zone, index) => ({
+    destination: zone.destination,
     id: zone.id || createId("zone"),
     name: String(zone.name ?? DEFAULT_ZONES[index] ?? `Zone ${index + 1}`).trim() || `Zone ${index + 1}`,
     sortOrder: Number.isFinite(Number(zone.sortOrder)) ? Number(zone.sortOrder) : index,
@@ -1769,4 +1897,153 @@ function bindCatalog() {
     dialog.close();
     target.dispatchEvent(new Event("change"));
   };
+}
+
+function earnings(sessions) {
+  let total=0,scu=0,count=0,elapsed=0,timed=0;
+  for(const s of sessions){
+    if(s.demo)continue;
+    let income=0;
+    for(const c of s.contracts) if(c.status==="delivered"){
+      income+=Number(c.rewardAuec)||0;scu+=c.quantityScu;count++;
+    }
+    total+=income;
+    const duration=(s.completedAt || Date.now())-(s.log?.[0]?.time || Date.now());
+    if(duration>0 && s.log?.length && (s.status==="active" || s.completedAt)){
+      elapsed+=duration;timed+=income;
+    }
+  }
+  if(!count)return "";
+  return `<section class="accounting"><div><span>Delivered</span><strong>${count} contracts</strong></div>
+    <div><span>Earned</span><strong>${total.toLocaleString()} aUEC</strong></div>
+    <div><span>Per SCU</span><strong>${Math.round(total/scu).toLocaleString()}</strong></div>
+    <div title="From first arrival through completion, including breaks"><span>Per hour · timed runs</span><strong>${elapsed>=60000?Math.round(timed*3600000/elapsed).toLocaleString():"—"}</strong></div></section>`;
+}
+
+function updateTelemetry(){
+  const bar=app.querySelector("#telemetry");
+  if(!bar)return;
+  bar.replaceChildren();
+  const add=(text,action)=>{
+    const el=document.createElement(action?"button":"span");el.textContent=text;
+    if(action){el.className="compact-button";el.onclick=action}
+    bar.append(el);
+  };
+  if(pendingImage)add("Screenshot waiting · open a run",state.screen.name==="dashboard"||state.screen.name==="contract"?()=>receiveImage(pendingImage):null);
+  if(!telemetry)return;
+  const {ship,location,title,issuer,objective,done,total}=telemetry;
+  const s=getCurrentSession();
+  add(["Live",ship,location,title,objective,total?`${done}/${total}`:""].filter(Boolean).join(" · "));
+  if(state.screen.name==="dashboard" && s){
+    const norm=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,"");
+    const model=Object.keys(ships).sort((a,b)=>b.length-a.length).find(name=>norm(ship).endsWith(norm(name.split(" ").slice(1).join(" "))));
+    if(model && s.ship!==model && !aboard(s))add("Use "+model,()=>changeSetting("ship",model));
+    const match=state.catalogs.locations.find(place=>[place.name,...place.aliases].some(n=>norm(n)===norm(location)));
+    if(match && match.name!==s.routeLocation)add("Arrive at "+match.name,()=>goToActions(match.name));
+    if(title)add("Draft tracked contract",()=>{
+      state.screen={name:"contract",sessionId:s.id,preset:{contractName:title,issuer,notes:objective,pickupLocation:match?.name||s.startLocation}};
+      render();
+    });
+  }
+}
+
+function bindTools(){
+  const s=getCurrentSession();
+  const menu=app.querySelector("#hd-menu");
+  const click=(selector,fn)=>app.querySelector(selector)?.addEventListener("click",fn);
+  click("[data-link]",openLink);
+  click("[data-optimize]",event=>refineRoute(s,event.target));
+  click("[data-depart]",()=>saveSession({...s,departure:s.departure?null:{time:Date.now(),name:s.routeLocation}}));
+  click("[data-crew]",()=>openCrew({session:s,onProgress:setProgress}));
+  click("[data-menu]",()=>menu.showModal());
+  click("#hd-menu [data-close]",()=>menu.close());
+  click("[data-cockpit]",()=>{document.body.classList.toggle("cockpit");render()});
+  click("[data-demo]",async()=>{
+    const s={...createSession(),name:"Ironclad · training run",ship:"Drake Ironclad",shipCapacityScu:2200,beam:"Ship tractor",spacing:"Balanced",startLocation:"Levski",demo:true,
+      contracts:["Area18","Orison","Port Tressler"].map((dropoffLocation,index)=>createContract({contractName:"Practice "+(index+1),pickupLocation:"Levski",items:[{quantityScu:[96,192,320][index],dropoffLocation,commodity:["Copper","Agricium","Carbon"][index]}]}))};
+    await persist({...state.data,sessions:[s,...state.data.sessions]});
+    state.activeLocation="";
+    state.screen={name:"dashboard",sessionId:s.id};
+    render();
+    app.querySelector(".hold").scrollIntoView();
+  });
+  click("[data-export]",()=>{
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(state.data)],{type:"application/json"}));
+    a.download="HaulDeck-"+new Date().toISOString().slice(0,10)+".json";
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  });
+  const input=menu.querySelector("input");
+  click("[data-import]",()=>input.click());
+  input.onchange=async()=>{
+    if(!input.files.length)return;
+    try {
+      const data=readBackup(await input.files[0].text());
+      if(!confirm(`Import ${data.sessions.length} runs as copies?${state.screen.name==="contract"?" The open draft will close.":""}`))return;
+      const sessions=data.sessions.map(run=>({...run,id:createId("session")}));
+      const locations=(data.extraLocations||[]).filter(v=>!state.catalogs.locationOptions.includes(v.name));
+      const commodities=(data.extraCommodities||[]).filter(v=>!state.catalogs.commodities.includes(v));
+      await persist({...state.data,sessions:[...sessions,...state.data.sessions],
+        extraLocations:[...(state.data.extraLocations||[]),...locations],
+        extraCommodities:[...(state.data.extraCommodities||[]),...commodities]});
+      extendCatalog(locations,commodities);state.screen={name:"home"};state.showArchived=true;state.activeLocation="";render();
+    }catch{alert("Could not import. Choose a valid HaulDeck backup and check available storage.")}
+    finally{input.value=""}
+  };
+  click("[data-advice]",()=>{
+    const draft=collectDraftFromForm();
+    const out=app.querySelector("#advice");
+    const errors=validateDraft(draft);
+    if(errors.length){out.textContent=errors.join(" ");return}
+    const id=state.screen.contractId;
+    const contracts=id?s.contracts.map(c=>c.id===id?updateContract(c,draft):c):[...s.contracts,createContract(draft)];
+    const candidate=autoAssignZones({...s,contracts},{touch:false});
+    const stops=routeFor(candidate);
+    const diff=stops.length-routeFor(s).length;
+    const peak=Math.max(0,...stops.map(v=>v.onboardAfterScu));
+    const advice=[`${diff>0?"+":""}${diff} stops · ${peak} SCU peak · ${stops.length} stops total.`];
+    if(stops.reduce((n,v)=>n+v.unloadScu,0)<cargo(candidate).reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0))advice.push("Route incomplete.");
+    if(s.ship){
+      const p=planHold(candidate,stops);
+      advice.push(p.missing?`${p.missing} SCU unplaced.`:"Current wave fits the estimated grid.");
+      if(p.hard)advice.push(`${p.hard} SCU in difficult reach.`);
+      if(p.gap<p.preferred)advice.push("Requires closer stacks.");
+      if(p.blocked)advice.push("A stack may obstruct unloading.");
+    }
+    out.textContent=advice.join(" ");
+  });
+}
+
+
+function travelHistory() {
+  const legs=new Map();
+  for(const s of state.data.sessions) for(const entry of s.log||[]) {
+    if(!entry.departure || s.demo)continue;
+    const secs=Math.round((entry.time-entry.departure.time)/1000);
+    if(secs<10 || secs>7200)continue;
+    const key=JSON.stringify([entry.departure.name,entry.name]);
+    if(!legs.has(key))legs.set(key,[]);
+    legs.get(key).push(secs);
+  }
+  return Object.fromEntries([...legs].map(([key,v])=>[key,v.sort((a,b)=>a-b)[Math.floor(v.length/2)]]));
+}
+
+function refineRoute(session,button) {
+  const startLocation=getRouteOrigin(session);
+  const worker=new Worker(new URL("./worker.js?v=51",import.meta.url),{type:"module"});
+  button.textContent="Planning…";button.disabled=true;
+  const finish=()=>{worker.terminate();button.disabled=false;button.textContent="Retry";clearTimeout(timeout)};
+  const timeout=setTimeout(finish,30000);
+  worker.onerror=finish;
+  worker.onmessage=({data:stops})=>{
+    finish();
+    if(!button.isConnected||getCurrentSession()!==session||getRouteOrigin(session)!==startLocation)return;
+    const required=cargo(session).reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0);
+    if(stops.reduce((n,v)=>n+v.unloadScu,0)!==required){button.textContent="No complete route";return}
+    routeCache.set(session,{startLocation,stops});
+    render();
+    const done=app.querySelector("[data-optimize]");
+    if(done)done.textContent="Optimized";
+  };
+  worker.postMessage({session,startLocation,systems:state.catalogs.locationSystems,travel:travelHistory()});
 }

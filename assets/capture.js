@@ -68,6 +68,25 @@ export function bindCapture(catalog, file) {
     img.src = capture.url;
     if (!capture.text) return;
     const {locations, commodities, scu, rewards} = readContract(capture.text,catalog);
+    const matches=pattern=>[...new Set(capture.text.split(/\r?\n/).filter(line=>pattern.test(line))
+      .flatMap(line=>readContract(line,catalog).locations))];
+    const fields=[
+      ["pickupLocation",matches(/\b(pick\s*up|collect|from|retrieve)\b/i)],
+      ["itemDropoffLocation",matches(/\b(deliver|delivery|to|drop\s*off)\b/i)],
+      ["itemCommodity",commodities],["itemQuantityScu",scu],["rewardAuec",rewards],
+    ].filter(([,values])=>values.length===1);
+    if(fields.length){
+      const fill=document.createElement("button");
+      fill.textContent="Apply "+fields.length+" matches";
+      fill.onclick=()=>{
+        for(const [name,[value]] of fields){
+          const field=[...document.querySelectorAll(`#contract-form [name="${name}"]`)].at(-1);
+          if(!field.value || (name==="itemQuantityScu"&&field.value==="1"))field.value=value;
+        }
+        status.textContent="Check the draft. Existing values were kept, except the default 1 SCU.";
+      };
+      suggestions.append(fill);
+    }
     const add = (label,values,name) => {
       if (!values.length) return;
       const line = document.createElement("div");

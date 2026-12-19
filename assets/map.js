@@ -1,0 +1,154 @@
+import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=51";
+const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
+ Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
+const control=(s,key,label,list)=>`<label>${label}<select data-setting="${key}">${list.map(v=>`<option ${s[key]===v?"selected":""}>${v}</option>`).join("")}</select></label>`;
+export function shipControls(s) {
+  return `<label>Ship<select data-setting="ship" ${s.ship&&aboard(s)?"disabled":""}>${shipOptions(s)}</select></label>
+    ${s.ship?`<div class="hd-pair">${control(s,"spacing","Spacing",["Balanced","Comfort","Capacity"])}
+    ${control(s,"beam","Loading tool",["Ship tractor","Handheld","ATLS","External"])}</div>
+    ${aboard(s)?"<small>Unload cargo before switching ships.</small>":""}`:""}
+    ${control(s,"priority","Route priority",["Fewest stops","Fewest jumps","Fastest estimate"])}`;
+}
+
+function position(bays) {
+  let left=0,top=0,max=0;
+  const cols=bays.length===9 && bays[4].max===1?2:bays.length>5?4:bays.length>2?2:bays.length;
+  for(const b of bays){
+    if(b.index && b.index%cols===0){top+=max+2;left=0;max=0;}
+    b.left=left;b.top=top;
+    left+=b.w+1.5;max=Math.max(max,b.d);
+    if(bays.length===9 && bays[4].max===1 && b.index>=4) {b.top=34;b.left=(b.index-4)*3;}
+  }
+}
+function coords(b,box) {
+  return `${b.label} · X${box.x+1} Y${box.y+1} Z${box.z+1}`;
+}
+function draw(plan,s,mode,layer,rot) {
+  const iso=mode==="3D";
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  function point(x,y,z=0) {
+    if(iso) for(let i=0;i<rot;i++) [x,y]=[-y,x];
+    const u=iso?(x-y)*18:x*25, v=iso?(x+y)*9-z*19:y*25;
+    minX=Math.min(minX,u);minY=Math.min(minY,v);maxX=Math.max(maxX,u);maxY=Math.max(maxY,v);
+    return `${u},${v}`;
+  }
+  function poly(points,color,opacity=1,stroke="#07151e") {
+    return `<polygon points="${points.join(" ")}" fill="${color}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="1"/>`;
+  }
+  function face(x,y,z,w,d) {
+    return [point(x,y,z),point(x+w,y,z),point(x+w,y+d,z),point(x,y+d,z)];
+  }
+  const label=(x,y,z,t,color,size=12)=>`<text transform="translate(${point(x,y,z)})" y="4" fill="${color}" text-anchor="middle" font-family="monospace" font-size="${size}" font-weight="bold">${t}</text>`;
+  const base=plan.bays.map(b=>{
+    let floor="";
+    for(let j=0;j<b.d;j++) for(let i=0;i<b.w;i++){
+      const p=j*b.w+i;
+      const color=b.hard?"#49372c":"#203748";
+      floor+=poly(face(b.left+i,b.top+j,0,1,1),b.margin[p].size&&!b.cells[p]?"#0b1720":color,1,"#112330");
+    }
+    return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
+  }).join("");
+  const depth=box=>{
+    const b=plan.bays[box.bay];
+    let x=b.left+box.x+box.w/2,y=b.top+box.y+box.d/2;
+    for(let i=0;i<rot;i++) [x,y]=[-y,x];
+    return x+y;
+  };
+  const boxes=plan.boxes.filter(box=>layer<0 || (box.z<=layer && box.z+box.h>layer))
+    .sort((a,b)=>a.z-b.z || depth(a)-depth(b));
+  const shapes=boxes.map(box=>{
+    const b=plan.bays[box.bay],zone=s.zones.find(z=>z.destination===box.name);
+    const color=zone.color, x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
+    const z=box.z+box.h;
+    const top=face(x,y,z,w,d),bottom=face(x,y,box.z,w,d);
+    let sides="";
+    if(iso) for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      if(Number(top[i].split(",")[0])>Number(top[j].split(",")[0]))
+        sides+=poly([bottom[i],bottom[j],top[j],top[i]],color,i%2?.54:.73);
+    }
+    const opacity=box.phase==="loaded"?1:box.phase==="later"?.36:.75;
+    const text=iso && w<1?"":label(x+w/2,y+d/2,z,zone.sortOrder+1,"#061623");
+    return `<g data-stack="${zone.sortOrder}" opacity="${opacity}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color)}${text}</g>`;
+  }).join("");
+  return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view">${base}${shapes}</svg>`;
+}
+
+function manifest(s,p) {
+  const list=[];
+  for(const phase of ["next","later","loaded"]) {
+    const groups=p.items.filter(i=>i[phase]).sort((a,b)=>phase==="loaded"?a.order-b.order:b.order-a.order);
+    if(!groups.length)continue;
+    list.push(`<p class="eyebrow">${{next:"Load in this order",later:"Reserve for later pickups",loaded:"On board · delivery order"}[phase]}</p>`);
+    for(const i of groups){
+      const zone=s.zones.find(z=>z.destination===i.name);
+      const boxes=p.boxes.filter(box=>box.phase===phase&&box.id===i.id)
+        .sort((a,b)=>a.z-b.z || (s.reverse?a.y-b.y:b.y-a.y));
+      const tally=new Map();
+      for(const b of boxes)tally.set(b.size,(tally.get(b.size)||0)+1);
+      const summary=Array.from(tally,([size,n])=>n+" × "+size).join(" · ");
+      list.push(`<details data-mark="${zone.sortOrder}" style="--cargo:${zone.color}"><summary>
+        <b>${zone.sortOrder+1}</b><span>${esc(i.name)} <small>${esc(i.commodity)} · ${i[phase]} SCU · ${[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ")}</small></span>
+        <em>${Number.isFinite(i.order)?"Stop "+i.order:"Check"}</em></summary>
+        <p>${summary || "No available space"} ${summary?"SCU":""}</p>
+        ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>`);
+    }
+  }
+  return list.join("") || "<p>Add a contract to generate destination stacks.</p>";
+}
+
+export function mapPanel(s,stops) {
+  if(!s.ship)return "";
+  const p=planHold(s,stops);
+  const loaded=aboard(s),planned=p.items.reduce((n,i)=>n+i.next+i.later,0),cap=capacity(s.ship);
+  const notes=[
+    p.missing && `${p.missing} SCU cannot be placed. Split the load before departure.`,
+    p.hard && `${p.hard} SCU in the left tractor blind spot.`,
+    p.blocked && "A later stack obstructs an earlier stop. Review the loading order.",
+    p.gap<p.preferred && `Separation reduced to ${p.gap} cells to fit this load.`,
+    s.estimated && loaded && "Existing cargo positions are estimates. Check in-game.",
+  ].filter(Boolean);
+  return `<section class="card hold">
+    <div class="card-header"><div><p class="eyebrow">Cargo grid · SC 5.0</p><h2>${s.ship}</h2></div>
+    <strong>${loaded} / ${cap} SCU</strong></div>
+    <div class="hold-meter"><i style="width:${loaded/cap*100}%"></i><i style="width:${planned/cap*100}%"></i><i style="width:${p.buffer/cap*100}%"></i></div>
+    <div class="hold-totals"><span>${loaded} aboard</span><span>${planned} planned</span><span>${p.buffer} separation</span><span>${Math.max(0,cap-loaded-planned-p.buffer)} free</span></div>
+    ${notes.map(m=>`<p class="hold-note">${m}</p>`).join("")}
+    <div class="hold-columns"><div class="hold-canvas">
+      <div class="map-tools"><button data-mode="3D">3D</button><button data-mode="Deck">Top</button>
+      <button data-turn aria-label="Rotate 3D view">↻</button>
+      <select aria-label="Visible height" data-layer><option value="-1">All layers</option>${Array.from({length:Math.max(...p.bays.map(b=>b.h))},(_,i)=>`<option value="${i}">Layer ${i+1}</option>`).join("")}</select>
+      ${s.ship.includes("Hercules")?`<button data-flip>Use ${s.reverse?"rear":"front"} ramp</button>`:""}</div>
+      <div class="map-view"></div>
+      <p class="map-key">Solid · aboard &nbsp; / &nbsp; Tint · planned &nbsp; / &nbsp; Amber floor · difficult reach</p>
+      <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
+    </div><div class="manifest">${manifest(s,p)}</div></div>
+    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • Top view starts at the ${p.entry==="Front"?"front":"rear / access edge"}. X across, Y away from the opening, Z up. Confirm dimensions in game.</small>
+  </section>`;
+}
+let mode="3D", layer=-1, rotation=0;
+export function bindMap(s,stops) {
+  const panel=document.querySelector(".hold");
+  if(!panel)return;
+  const plan=planHold(s,stops);
+  position(plan.bays);
+  const view=panel.querySelector(".map-view");
+  const select=panel.querySelector("[data-layer]");
+  if(layer>=select.options.length-1)layer=-1;
+  select.value=String(layer);
+  function paint() {
+    view.innerHTML=draw(plan,s,mode,layer,mode==="3D"?rotation:0);
+    panel.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(mode===b.dataset.mode)));
+  }
+  select.onchange=()=>{layer=Number(select.value);paint()};
+  panel.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;paint()});
+  panel.querySelector("[data-turn]").onclick=()=>{rotation=(rotation+1)%4;mode="3D";paint()};
+  panel.querySelectorAll("[data-mark]").forEach(el=>{
+    const light=on=>view.querySelectorAll("[data-stack]").forEach(g=>g.classList.toggle("dim",on&&g.dataset.stack!==el.dataset.mark));
+    el.onmouseenter=()=>light(true);el.onmouseleave=()=>light(false);
+    el.ontoggle=()=>light(el.open);
+  });
+  paint();
+}
+

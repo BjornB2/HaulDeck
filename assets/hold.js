@@ -1,0 +1,216 @@
+// Floor width, depth from the loading opening, height, optional maximum box size.
+// Derived from the 5.0 community guide. Separate grids never share a container.
+const pair = (w,d,h) => [[w,d,h],[w,d,h]];
+export const ships = {
+  "Drake Ironclad": ["Front", [...pair(6,20,6), ...pair(6,10,6), ...Array(5).fill([2,2,2,1])]],
+  "Drake Ironclad Assault": ["Front",pair(6,20,6)],
+  "Drake Caterpillar": ["Side",[[6,4,2],[4,4,1],...Array.from({length:4},()=>[[5,6,4],[4,1,2]]).flat()]],
+  "Drake Cutlass Red": ["Rear",pair(1,3,2)],
+  "Drake Cutlass Blue": ["Rear",pair(1,3,2)],
+  "Drake Cutter Scout": ["Rear",[[1,2,1]]],
+  "Drake Cutter Rambler": ["Rear",[[1,2,1]]],
+  "Drake Clipper": ["Rear",[[2,3,2]]],
+  "Drake Cutlass Black": ["Rear", [[4,5,2],[1,3,2]]],
+  "Drake Corsair": ["Rear",[[4,9,2]]],
+  "Drake Cutter": ["Rear",[[1,4,1]]],
+  "Drake Vulture": ["Rear",[[2,3,2]]],
+  "Crusader Intrepid": ["Lift",pair(1,4,1)],
+  "Crusader C1 Spirit": ["Rear",pair(2,8,2)],
+  "Crusader C2 Hercules": ["Rear",[[8,15,4],[6,9,4]]],
+  "Crusader M2 Hercules": ["Rear",[[8,15,3],[6,9,3]]],
+  "Crusader A2 Hercules": ["Rear",[[6,18,2]]],
+  "Crusader Mercury Star Runner": ["Rear",[[6,6,3],[1,3,2]]],
+  "RSI Constellation Taurus": ["Lift",[[4,14,3],[1,3,2]]],
+  "RSI Constellation Andromeda": ["Lift",[[4,8,3]]],
+  "RSI Constellation Aquila": ["Lift",[[4,8,3]]],
+  "RSI Constellation Phoenix": ["Lift",[[5,8,2]]],
+  "RSI Constellation Mk V Centaurus": ["Lift",[[6,10,4]]],
+  "RSI Perseus": ["Lift",[[8,6,2]]],
+  "RSI Zeus Mk II ES": ["Rear",[[4,4,2]]],
+  "RSI Zeus Mk II CL": ["Rear",[[5,8,3],...pair(1,2,2)]],
+  "RSI Polaris": ["Side",pair(6,12,4)],
+  "RSI Hermes": ["Rear",pair(4,18,2)],
+  "MISC Hull A": ["External",Array(4).fill([2,4,2])],
+  "MISC Hull B": ["External",Array(4).fill([4,16,2])],
+  "MISC Hull C": ["External",Array.from({length:8},()=>[[8,8,6],[4,8,6]]).flat()],
+  "MISC Freelancer": ["Rear",[[2,9,3],[2,2,3]]],
+  "MISC Freelancer DUR": ["Rear",[[2,5,3],[1,2,3]]],
+  "MISC Freelancer MIS": ["Rear",[[2,5,3],[1,2,3]]],
+  "MISC Reliant Kore": ["Rear",pair(1,3,1)],
+  "MISC Freelancer MAX": ["Rear",[[4,9,3],[2,3,2]]],
+  "MISC Starlancer MAX": ["Side",[...pair(2,8,3),...pair(2,16,2)]],
+  "MISC Starlancer TAC": ["Rear",pair(2,8,3)],
+  "Argo RAFT": ["External",[[8,12,2]]],
+  "Argo SRV": ["Rear",[[4,3,1]]],
+  "Argo MOLE": ["Rear",[[4,4,2]]],
+  "Argo MPUV-1T": ["External",[[2,4,2]]],
+  "Argo MPUV-1C": ["Rear",[[2,2,1]]],
+  "Argo MOTH": ["External",[...pair(4,6,4),[4,4,2]]],
+  "Aegis Avenger Titan": ["Rear",[[2,4,1]]],
+  "Aegis Reclaimer": ["Lift",[...pair(3,2,3),...pair(3,3,3),...pair(3,5,3),...pair(5,7,2),...pair(5,5,2)]],
+  "Aegis Hammerhead": ["Lift",[[4,8,2]]],
+  "Anvil Carrack": ["Side",Array.from({length:3},()=>[[4,4,4],[4,3,2],[4,4,4]]).flat()],
+  "Anvil Asgard": ["Rear",[[5,9,4]]],
+  "Anvil Valkyrie": ["Rear",[[5,6,3]]],
+  "Anvil Liberator": ["Side",[[8,10,4],[4,5,4]]],
+  "Anvil Pisces C8X": ["Rear",pair(1,2,1)],
+  "Anvil Pisces C8": ["Rear",pair(1,2,1)],
+  "Origin 300i": ["Lift",[[2,4,1]]],
+  "Origin 315p": ["Lift",[[2,6,1]]],
+  "Origin 325a": ["Lift",[[2,2,1]]],
+  "Origin 350r": ["Lift",[[2,2,1]]],
+  "Origin 400i": ["Lift",[[3,7,2]]],
+  "Origin 135c": ["Rear",[[1,6,1]]],
+  "Esperia Prowler Utility": ["External",pair(2,4,2)],
+  "Gatac Railen": ["External",[[8,16,4],...pair(2,8,4)]],
+  "Consolidated Outland Mustang Alpha": ["Rear",[[1,4,1]]],
+  "Consolidated Outland Nomad": ["Rear",[[3,4,2]]],
+};
+// Stepped, obstructed or ambiguous bays represented by rectangular planning volumes.
+export const approximate = new Set([
+  "Drake Ironclad","Drake Caterpillar","Aegis Reclaimer","Anvil Carrack","Anvil Liberator",
+  "Crusader Mercury Star Runner","RSI Zeus Mk II CL","Argo RAFT","Argo MOTH","Gatac Railen",
+  "MISC Freelancer","MISC Freelancer MAX","MISC Freelancer DUR","MISC Freelancer MIS",
+  "MISC Starlancer MAX","MISC Hull B","MISC Hull C","Origin 315p","Origin 400i",
+]);
+export const capacity = name => ships[name]?.[1].reduce((n,[w,d,h])=>n+w*d*h,0) || 0;
+export const crates = [[32,2,8,2],[24,2,6,2],[16,2,4,2],[8,2,2,2],[4,2,2,1],[2,1,2,1],[1,1,1,1]];
+export const cargo = s => s.contracts.flatMap(c=>c.status==="cancelled"?[]:c.items);
+export const aboard = s => cargo(s).reduce((n,i)=>n+i.loadedScu-i.unloadedScu,0);
+
+export function assignSections(s, colors) {
+  const names = [...new Set(cargo(s).filter(i=>i.unloadedScu<i.quantityScu).map(i=>i.dropoffLocation))];
+  const zones = names.map(name=>s.zones.find(z=>z.destination===name)).filter(Boolean);
+  for (const name of names) {
+    if (zones.some(z=>z.destination===name)) continue;
+    let index=0;
+    while(zones.some(z=>z.sortOrder===index)) index++;
+    zones.push({id:"section_"+index,name:"Stack "+(index+1),destination:name,sortOrder:index,color:colors[index%colors.length]});
+  }
+  return {...s, zones, contracts:s.contracts.map(c=>({...c,items:c.items.map(item=>{
+    const id=zones.find(z=>z.destination===item.dropoffLocation)?.id;
+    return id ? {...item,assignedZoneIds:[id],assignedZoneId:id} : item;
+  })}))};
+}
+
+function wave(session, stops) {
+  const items = cargo(session).map(item=>({
+    ...item, name:item.dropoffLocation, loaded:item.loadedScu-item.unloadedScu, next:0, later:0,
+    order:stops.find(stop=>stop.name===item.dropoffLocation && stop.unloadScu)?.sequence ?? Infinity,
+  }));
+  for (const [index,stop] of stops.entries()) {
+    if (stop.unloadScu) break;
+    for (const load of stop.loads) {
+      const row=items.find(i=>i.id===load.id);
+      if(row) row[index?"later":"next"]+=load.amount;
+    }
+  }
+  return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order || b.quantityScu-a.quantityScu);
+}
+
+function pack(session, items, gap) {
+  const [entry,grids]=ships[session.ship];
+  const bays=grids.map(([w,d,h,max=32],index)=>{
+    const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
+    const label=index>=4 && max===1 ? "Vault "+(index-3) : (grids.length===1?"Main":String.fromCharCode(65+index));
+    return {w,d,h,index,max,label,hard,cells:Array(w*d*h).fill(null),margin:Array.from({length:w*d},()=>new Set())};
+  });
+  const sequence=[...bays].sort((a,b)=>Number(a.max===1)-Number(b.max===1)||Number(a.hard)-Number(b.hard));
+  const boxes=[];
+  let missing=0, hard=0, blocked=false;
+  function place(box) {
+    const {bay,x,y,z,w,d,h,name}=box;
+    const b=bays[bay];
+    boxes.push(box);
+    if(b.hard) hard+=w*d*h;
+    for(let j=y;j<y+d;j++) for(let i=x;i<x+w;i++) {
+      for(let k=z;k<z+h;k++) b.cells[(k*b.d+j)*b.w+i]=box;
+      for(let v=Math.max(0,j-gap);v<=Math.min(b.d-1,j+gap);v++)
+        for(let u=Math.max(0,i-gap);u<=Math.min(b.w-1,i+gap);u++) b.margin[v*b.w+u].add(name);
+    }
+  }
+  const remaining=new Map(items.map(i=>[i.id,i.loaded]));
+  // Retain already confirmed positions before allocating future work.
+  for(const box of [...(session.pins||[])].sort((a,b)=>a.z-b.z)) {
+    const item=items.find(i=>i.id===box.id && i.name===box.name);
+    if(!item || remaining.get(box.id)<box.size) continue;
+    const bay=bays[box.bay];
+    if(box.z>0){
+      const beneath=(box.z-1)*bay.d*bay.w;
+      let supported=true;
+      for(let y=box.y;y<box.y+box.d;y++)for(let x=box.x;x<box.x+box.w;x++)
+        if(bay.cells[beneath+y*bay.w+x]?.name!==box.name)supported=false;
+      if(!supported)continue;
+    }
+    place({...box,order:item.order,phase:"loaded"});
+    remaining.set(box.id,remaining.get(box.id)-box.size);
+  }
+  function fits(b,x,y,z,w,d,item,phase) {
+    for(let j=y;j<y+d;j++) for(let i=x;i<x+w;i++) {
+      const p=j*b.w+i, pad=b.margin[p], base=b.cells[p];
+      if(pad.size && (pad.size>1 || !pad.has(item.name))) return false;
+      if(base && base.name!==item.name) return false;
+      const below=z&&b.cells[(z-1)*b.w*b.d+p];
+      if(b.cells[z*b.w*b.d+p] || (z&&!below))return false;
+      if(below && below.phase!==phase && (below.phase==="later"||phase==="loaded"))return false;
+    }
+    return true;
+  }
+  function find(item,n,phase) {
+    for(const bay of sequence) {
+      const {w:W,d:D,h:H,index}=bay;
+      for(const [size,a,b,h] of crates) {
+        if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
+        for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
+          if(w>W||d>D) continue;
+          for(let t=0;t<=D-d;t++) for(let z=0;z<=H-h;z++) for(let x=0;x<=W-w;x++) {
+            const y=session.reverse?D-d-t:t;
+            if(fits(bay,x,y,z,w,d,item,phase)) return {bay:index,x,y,z,w,d,h,size};
+          }
+        }
+      }
+    }
+  }
+  for(const item of items) {
+    for(const phase of ["loaded","next","later"]) {
+      let n=phase==="loaded"?remaining.get(item.id):item[phase];
+      while(n>0) {
+        const pos=find(item,n,phase);
+        if(!pos) {missing+=n; break;}
+        place({...pos,phase,id:item.id,name:item.name,order:item.order});
+        n-=pos.size;
+      }
+    }
+  }
+  for(const b of bays) {
+    for(let x=0;x<b.w;x++) {
+      let last=0;
+      for(let j=0;j<b.d;j++) {
+        const y=session.reverse?b.d-1-j:j;
+        const box=b.cells[y*b.w+x];
+        if(!box) continue;
+        if(last>box.order && !["Lift","External"].includes(entry)) blocked=true;
+        last=box.order;
+      }
+    }
+  }
+  const buffer=bays.reduce((n,b)=>n+b.margin.filter((m,p)=>m.size&&!b.cells[p]).length*b.h,0);
+  return {items,bays,boxes,blocked,missing,hard,buffer,gap,entry};
+}
+
+const planCache=new WeakMap();
+export function planHold(session,stops) {
+  const cached=planCache.get(session);
+  if(cached?.stops===stops)return cached.result;
+  const items=wave(session,stops);
+  const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
+  let plan=pack(session,items,preferred);
+  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked);gap--) {
+    const alt=pack(session,items,gap);
+    const score=p=>p.missing*100000+Number(p.blocked)*10000+(session.spacing==="Comfort"?0:p.hard);
+    if(score(alt)<score(plan)) plan=alt;
+  }
+  const result={...plan,preferred};
+  planCache.set(session,{stops,result});
+  return result;
+}

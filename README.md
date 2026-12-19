@@ -2,20 +2,33 @@
 
 HaulDeck is an offline-first cargo run organizer for Star Citizen hauling contracts. It helps you combine multiple hauling contracts into one practical run while keeping destinations, ship zones, loading steps, and unloading steps clear.
 
-The app is intended as a personal in-game companion. It runs entirely in the browser as a static GitHub Pages app. There is no backend, login, or cloud sync.
+The app is intended as a personal in-game companion. Use the web edition or the packaged desktop app. Local runs need no account or cloud service.
 
 Live app: [https://bjornb2.github.io/HaulDeck/](https://bjornb2.github.io/HaulDeck/)
 
 > Unofficial fan tool. HaulDeck is not affiliated with Cloud Imperium Games, Roberts Space Industries, or Star Citizen.
 
-## HaulDeck 2.0 for Star Citizen Alpha 5.0
+## HaulDeck 2.1 for Star Citizen Alpha 5.0
+
+[Desktop apps and Windows helper](https://github.com/BjornB2/HaulDeck/releases/latest) · [Link setup](companion/README.md) · [Desktop builds](desktop/README.md) · [Ship sources and limitations](docs/ships.md)
+
+Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to use automatic sections or keep Custom for manual zones. Inspect the 3D grid, rotate it, switch to a top view or filter by layer. Expand a stack to see the proposed box sizes and coordinates. The map covers cargo aboard and consecutive pickups before the next unload. Unload before loading at a mixed stop. The planner uses estimated crate sizes up to the selected maximum and recalculates as cargo changes.
+
+- **Balanced** targets one free cell between destinations. Comfort aims for two. Capacity allows adjacent stacks. The ship tractor setting gives lower priority to the left Ironclad grids.
+- **Optimize** runs a wider route search in a worker. Make next prioritizes a stop once its prerequisites are satisfied. Use Start flight timer before departure and Open stop upon arrival to record leg times. Fastest estimate uses recorded medians with approximate fallback durations.
+- **Tools** exports a JSON backup or imports copies of runs. Each browser and desktop profile keeps separate data.
+- **Crew** shares a manifest with one peer on a trusted network. Open Crew in a run on both devices, exchange the private invite and answer, then approve proposed updates on the host. Leaving the run disconnects the session.
+
+![Ironclad example](docs/screenshots/ironclad.png)
+
+### Contracts and game data
 
 - Paste an image with Ctrl+V or Cmd+V on the run dashboard or in a contract. Drag and drop and file selection also work. Crop around the contract for better results. Click a suggested value to fill a field. Cargo and destination suggestions target the last line. Verify everything before saving.
 - The English OCR engine runs locally. The offline cache includes approximately 7 MB of OCR assets. See [third-party notices](public/ocr/NOTICE.txt).
 - Add missing locations with a system or add commodities directly in the form. Changes stay on this browser. The catalog does not claim complete Nyx I coverage.
 - Record faction and guild rank under Contract board. A line can override the default pickup.
 - When multiple contracts have cargo aboard for the current stop, confirm one freight elevator hand-in. Adjust accepted amounts first. Zero keeps rejected cargo aboard. Undo restores the previous progress.
-- No live game connection. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
+- Optional HaulDeck Link can read the tracked contract, ship and location on Windows. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
 
 Run `node --test` with Node 22.18 or newer. See the [compatibility inventory](docs/compatibility.md).
 
@@ -43,7 +56,7 @@ HaulDeck was built with AI assistance. The code, UI iterations, route planner lo
 - Stores runs locally in the browser with IndexedDB
 - Runs as a static PWA with no build step
 
-## Screenshots
+## Earlier mobile screenshots
 
 Mobile screenshots from a sample hauling run:
 
@@ -62,7 +75,7 @@ Mobile screenshots from a sample hauling run:
 3. Set `Ship max SCU` if you want the route planner to respect your cargo capacity.
 4. Add contracts with `Add contract`.
 5. Add one or more cargo lines per contract. The main pickup applies by default. Each cargo line has its own commodity, SCU amount, destination, and zone.
-6. Use `Zones` to review or adjust which ship zone belongs to each destination.
+6. Review the cargo map, or in Custom mode use `Zones` to review or adjust which ship zone belongs to each destination.
 7. Review the `Stop plan`.
 8. Tap `I am here now` when you arrive at a stop.
 9. Unload first when the page shows unload actions, then load the contracts listed for that location.
@@ -84,7 +97,7 @@ The route planner uses a practical heuristic. It tries to:
 
 This is not a distance-based or quantum-route optimizer. There is no real distance matrix yet. The current planner is meant to be a practical checklist that helps prevent forgotten cargo, mixed stacks, and premature delivery stops.
 
-## Cargo Zones
+## Custom cargo zones
 
 HaulDeck assumes a zone should normally hold cargo for one destination. Zones are color-coded throughout the app:
 
@@ -137,7 +150,7 @@ No npm install, build step, or server-side runtime is required.
 ## Data And Privacy
 
 - Runs are stored locally in IndexedDB.
-- Nothing is sent to a server by the app.
+- Screenshots and OCR remain local unless you explicitly pair the Link helper to stream a game capture. Crew shares the manifest directly with the paired peer. No cloud relay is configured.
 - Catalog data lives in `public/data/locations.json` and `public/data/commodities.json`.
 - Installed PWA versions may cache aggressively on iOS; reopening through Safari can help pick up a fresh service worker after updates.
 
@@ -153,36 +166,6 @@ No npm install, build step, or server-side runtime is required.
 - Added undo for load/unload actions, debug export, and an in-app cache refresh helper.
 - Added color-coded cargo zones and support for merged destination zone groups.
 
-## Todo
+## Verification
 
-- Add real distance or travel-time data when a reliable source is available, so route planning can optimize more than stops and jumps.
-- Add ship presets for common cargo ships, including default SCU capacity and suggested zone layouts.
-- Add a small built-in route test suite for tricky planner cases, especially merged zones, partial progress, skipped stops, and multi-system hauls.
-- Improve catalog maintenance with easier validation for missing commodities and cargo locations.
-- Add optional backup/import for full local data, separate from the current debug export.
-- Consider route lock/history controls for runs already in progress, so deliberate pilot deviations are clearer.
-
-## Project Structure
-
-```text
-/
-  index.html
-  service-worker.js
-  assets/
-    app.css
-    app.js
-    route-planner.js
-  public/
-    manifest.webmanifest
-    data/
-      locations.json
-      commodities.json
-    icons/
-      icon.svg
-  docs/
-    screenshots/
-```
-
-## Status
-
-The 5.0 workflows require validation with actual game screenshots and in-game runs.
+Run the Node tests from the project root and the Go tests from companion/. See the component READMEs for packaging instructions. These checks cover model constraints, routing and stream decoding. Exact cargo geometry, the item mix and real SC 5.0 screen captures should be verified in game.

@@ -7,6 +7,8 @@ export function getRouteChecklist(session, options = {}) {
     zoneName = () => "Unassigned",
     getLocationSystem = () => "",
     forceStartStop = false,
+    travel = {},
+    deep = false,
   } = options;
   const rows = allCargo(session)
     .filter(({ contract, item }) => contract.status !== "cancelled" && item.unloadedScu < item.quantityScu)
@@ -20,7 +22,7 @@ export function getRouteChecklist(session, options = {}) {
     startLocation,
     zoneName,
     getLocationSystem,
-    forceStartStop,
+    forceStartStop,travel,deep,
   });
 
   return stops.map((stop, index) => ({
@@ -40,6 +42,8 @@ function findOptimizedRouteStops(session, rows, options) {
   if (!start) return [];
 
   const config = {
+    blockers: blockersFor(session),
+    travel: options.travel,
     capacityScu: getShipCapacityScu(session),
     zoneLimit: getZoneLimit(session),
     zoneName,
@@ -50,6 +54,8 @@ function findOptimizedRouteStops(session, rows, options) {
     rows: cloneRows(rows),
     current: start,
     stops: [],
+    priority: session.priority,
+    handling: 0, seconds:0, pinWait:0, pin:session.pinnedStop,
     jumpCount: 0,
     partialLoadCount: 0,
     partialUnloadCount: 0,
@@ -57,10 +63,12 @@ function findOptimizedRouteStops(session, rows, options) {
   };
   const completed = [];
   let beam = [initialState];
-  const maxDepth = rows.length * 5 + 32;
+  const maxDepth = Math.min(800,rows.length*5+32+2*Math.ceil(getRemainingWorkScu(rows)/(config.capacityScu||Infinity)));
+  const beamWidth = rows.length<5 ? ROUTE_BEAM_WIDTH : options.deep ? Math.max(100,Math.floor(1600/rows.length)) : Math.max(4,Math.floor(180/rows.length));
 
   for (let depth = 0; depth < maxDepth && beam.length; depth += 1) {
     const nextStates = new Map();
+    const finishedDepth = completed.length > 0;
 
     beam.forEach((state) => {
       if (isRouteComplete(state.rows)) {
@@ -68,7 +76,9 @@ function findOptimizedRouteStops(session, rows, options) {
         return;
       }
 
-      const candidates = getCandidateLocations(state, forceStartStop);
+      if (finishedDepth && !["Fewest jumps","Fastest estimate"].includes(state.priority) && !config.blockers.size) return;
+      const canLoad=getCapacityLeft(state.rows,config.capacityScu)>0;
+      const candidates = getCandidateLocations(state, forceStartStop && canLoad);
       candidates.forEach((location) => {
         getStopOutcomes(session, state, location, config).forEach((outcome) => {
           const nextState = buildNextState(state, outcome, config);
@@ -84,7 +94,7 @@ function findOptimizedRouteStops(session, rows, options) {
     if (!nextStates.size) break;
     beam = [...nextStates.values()]
       .sort(compareStates)
-      .slice(0, ROUTE_BEAM_WIDTH);
+      .slice(0,beamWidth);
   }
 
   const candidates = completed.length ? completed : beam;
@@ -133,6 +143,9 @@ function getStopOutcomes(session, state, location, config) {
 
       const plannedLoadRows = variant.loads.map((load) => rows[load.rowIndex]);
       const stop = buildRouteStopFromRows(session, location, state.rows, rows, unloadRows, plannedLoadRows, unloadScu, loadScu, config);
+      stop.loads = variant.loads.map(({rowIndex, amount}) => ({
+        id: rows[rowIndex].item.id, destination: rows[rowIndex].item.dropoffLocation, amount,
+      }));
       return {
         location,
         rows,
@@ -158,7 +171,10 @@ function getLoadVariants(loadRows, rowsAfterUnload, config) {
   const variants = new Map();
   addLoadVariant(variants, [], loadRows.length === 0);
 
-  for (let size = 1; size <= candidates.length; size += 1) {
+  // If the entire pickup fits a dynamic hold, splitting never improves stop count.
+  const full = candidates.reduce((n,g)=>n+g.remainingScu,0)<=capacityLeft && !config.zoneLimit;
+  for (let size = full ? Math.max(1,candidates.length) : 1; size <= candidates.length; size += 1) {
+    if (candidates.length>6 && size>1 && size<candidates.length-1) continue;
     getCombinations(candidates, size, MAX_LOAD_VARIANTS).forEach((groups) => {
       if (!canLoadGroups(rowsAfterUnload, groups, config.zoneLimit)) return;
       const loads = [];
@@ -291,12 +307,22 @@ function buildRouteStopFromRows(session, location, beforeRows, afterRows, unload
 
 function buildNextState(state, outcome, config) {
   const jumps = didJump(state.current, outcome.location, config.getLocationSystem) ? 1 : 0;
+  const known=config.travel[JSON.stringify([state.current,outcome.location])];
+  const travel=state.current===outcome.location ? 0 : known || (jumps?900:300);
+  const seconds=Math.round(travel+120+outcome.stop.workScu*2);
+  outcome.stop.estimate=seconds;
+  outcome.stop.measured=!!known;
   const partialLoad = outcome.loadRowsCount && !outcome.loadedAllAvailable ? 1 : 0;
   const partialUnload = hasFutureCargoToDestination(outcome.rows, outcome.location) && outcome.stop.unloadScu > 0 ? 1 : 0;
   return {
     rows: outcome.rows,
     current: outcome.location,
     stops: [...state.stops, outcome.stop],
+    priority: state.priority,
+    seconds: state.seconds+seconds,
+    pin: state.pin===outcome.location ? "" : state.pin,
+    pinWait:state.pinWait+Number(!!state.pin && state.pin!==outcome.location),
+    handling: state.handling + (outcome.stop.unloadScu ? (config.blockers.get(outcome.location) || []).filter(name=>state.rows.some(r=>r.item.dropoffLocation===name && r.item.loadedScu>r.item.unloadedScu)).length : 0),
     jumpCount: state.jumpCount + jumps,
     partialLoadCount: state.partialLoadCount + partialLoad,
     partialUnloadCount: state.partialUnloadCount + partialUnload,
@@ -310,9 +336,13 @@ function compareStates(a, b) {
 
 function getStateScore(state) {
   const complete = isRouteComplete(state.rows) ? 0 : 1;
-  // Lexicographic priority: complete route, fewest stops, fewest jumps, then soft handling preferences.
+  // Prefer complete routes, user priorities and unobstructed deliveries before routine tie-breakers.
   return [
     complete,
+    state.pinWait,
+    state.handling,
+    state.priority==="Fastest estimate" ? state.seconds : 0,
+    state.priority === "Fewest jumps" ? state.jumpCount : state.stops.length,
     state.stops.length,
     state.jumpCount,
     state.partialLoadCount + state.partialUnloadCount,
@@ -438,6 +468,7 @@ function getShipCapacityScu(session) {
 }
 
 function getZoneLimit(session) {
+  if (session.ship) return 0;
   return Math.max(0, session.zones?.length ?? 0);
 }
 
@@ -470,4 +501,18 @@ function findFirstWorkLocation(rows) {
 
 function unique(values) {
   return [...new Set(values.filter(Boolean))];
+}
+
+// A front stack blocks a deeper destination until the front stack is removed.
+function blockersFor(session) {
+  const result=new Map();
+  if (!session.ship || !session.pins?.length || session.openAccess) return result;
+  for (const a of session.pins) for (const b of session.pins) {
+    if (a.bay!==b.bay || a.name===b.name || a.x>=b.x+b.w || b.x>=a.x+a.w) continue;
+    if (session.reverse ? a.y>=b.y : a.y<=b.y) continue;
+    const names=result.get(a.name) || [];
+    if (!names.includes(b.name)) names.push(b.name);
+    result.set(a.name,names);
+  }
+  return result;
 }

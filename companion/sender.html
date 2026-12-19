@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>HaulDeck Link</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:7vh 24px;max-width:740px;background:radial-gradient(ellipse at top,#193141,#08101b 70%);min-height:100vh;color:#ebf3ff;font:16px/1.5 system-ui}main{background:#101d2be6;border:1px solid #2e455a;border-radius:20px;padding:32px}h1{font-size:38px;letter-spacing:-1px;margin:6px 0}strong,a{color:#69e8cb}strong{font:700 13px monospace;letter-spacing:2px}p,small{color:#adc2d7}textarea{width:100%;margin:12px 0;padding:12px;background:#07121e;color:#b1dbff;border:1px solid #476078;border-radius:8px;resize:vertical}button{background:#62e8c9;padding:12px 20px;font:bold 15px system-ui;color:#062e32;border:0;border-radius:8px;cursor:pointer}button:disabled{opacity:.5}footer{margin-top:24px}#status{color:#fbd492}
+</style>
+<main><strong>HAULDECK / GAME PC</strong><h1>Link a display</h1>
+<p>Keep this tab and the Link console open. Pair one trusted browser on your local network. Exchange both codes privately.</p>
+<div id="setup">
+<label>01 &nbsp; Open this link in the receiving browser.<textarea readonly id="offer"></textarea></label>
+<button id="copy" disabled>Copy private link</button>
+<p><label>02 &nbsp; Paste the receiver’s reply here.<textarea id="answer" placeholder="Answer code" spellcheck="false"></textarea></label></p>
+<button id="pair" disabled>Start sharing</button>
+</div>
+<p role="status" id="status">Preparing a private link…</p>
+<button id="stop" hidden>Disconnect</button>
+<footer><small>Ctrl + Alt + F8 sends the visible Star Citizen client area, including overlays. Optional telemetry includes ship, location and tracked contract. The clipboard is never monitored.</small></footer>
+</main><p><a href="/licenses" target="_blank" rel="noopener">Third-party licenses</a></p>
+<script>
+const $=id=>document.getElementById(id), key=location.hash.slice(1);
+history.replaceState(null,"","/");
+const pc=new RTCPeerConnection({iceServers:[]}), channel=pc.createDataChannel("hauldeck"), controller=new AbortController();
+const statusText=s=>$("status").textContent=s;
+let ended=false;
+function stop(reason){
+ if(ended)return;
+ ended=true;controller.abort();channel.close();pc.close();
+ $("setup").hidden=true;$("stop").hidden=true;statusText(reason+" Restart Link to pair again.");
+}
+const encode=obj=>btoa(JSON.stringify(obj)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+async function offer(){
+ if(!key)return stop("Private sender key missing.");
+ await pc.setLocalDescription(await pc.createOffer());
+ await new Promise(resolve=>{
+ if(pc.iceGatheringState==="complete")return resolve();
+ pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete") resolve()};
+ setTimeout(resolve,5000);
+ });
+ $("offer").value="https://bjornb2.github.io/HaulDeck/#offer="+encode(pc.localDescription);
+ $("copy").disabled=$("pair").disabled=false;
+ statusText("Waiting for your display.");
+}
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("offer").value);statusText("Link copied.")}catch{$("offer").select();statusText("Press Ctrl+C.")}};
+$("stop").onclick=()=>stop("Disconnected.");
+$("pair").onclick=async()=>{
+ try{
+ const reply=JSON.parse(atob($("answer").value.trim().replaceAll("-","+").replaceAll("_","/")));
+ if(reply.type!=="answer")throw Error();
+ await pc.setRemoteDescription(reply);
+ $("setup").hidden=true;$("stop").hidden=false;
+ if(channel.readyState!=="open")statusText("Connecting locally…");
+ }catch{statusText("Invalid answer. Paste the complete reply from your receiver.")}
+};
+pc.onconnectionstatechange=()=>{if(["failed","disconnected"].includes(pc.connectionState))stop("Connection lost.")};
+channel.onclose=()=>stop("Display closed.");
+channel.onopen=()=>stream().catch(()=>stop("Sender stopped."));
+async function stream(){
+ const response=await fetch("/events",{headers:{Authorization:"Bearer "+key},signal:controller.signal});
+ if(!response.ok)throw Error();
+ let buffer="",last="",count=0;
+ const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+ for(;;){
+ const {done,value}=await reader.read();if(done)throw Error();
+ buffer+=value;
+ let i;
+ while((i=buffer.indexOf("\n"))>=0){
+ const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
+ const item=JSON.parse(line);
+ if(item?.jpeg){
+ const bytes=Uint8Array.from(atob(item.jpeg),c=>c.charCodeAt(0));
+ channel.send(JSON.stringify({type:"image",size:bytes.length}));
+ for(let p=0;p<bytes.length;p+=16384){
+ while(channel.bufferedAmount>524288 && !ended)await new Promise(r=>setTimeout(r,25));
+ if(ended)return;
+ channel.send(bytes.subarray(p,p+16384));
+ }
+ count++;
+ }else if(last!==line){
+ if(item)channel.send(line);
+ last=line;
+ }
+ statusText("Connected · "+count+" captures sent · "+(last==="null"?"No telemetry":"Telemetry active"));
+ }
+ }
+}
+offer().catch(()=>stop("Could not start WebRTC."));
+</script></html>

@@ -1,0 +1,13 @@
+.crew-panel { width:min(94vw,600px); max-height:88dvh; padding:1.1rem; }
+.crew-panel > header,.crew-actions { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; }
+.crew-panel h2 { margin-right:auto; font-size:1.25rem; }
+.crew-panel button { font-size:.85rem; padding:.55rem .8rem; }
+.crew-panel .muted { font-size:.86rem; line-height:1.55; }
+.crew-panel > .muted { margin-block:.8rem; }
+.crew-list { display:grid; gap:.6rem; }
+.crew-list article,.crew-request:not(:empty) { display:grid; gap:.45rem; padding:.85rem; background:#0b1824; border:1px solid #284353; border-radius:8px; overflow-wrap:anywhere; }
+.crew-panel textarea { min-height:86px; resize:vertical; font-size:.9rem; }
+.crew-actions input { max-width:6rem; }
+.crew-request:not(:empty) { position:sticky; top:0; z-index:1; border-color:#ffbf65; margin-bottom:1rem; }
+.crew-badge { position:fixed; right:1rem; bottom:1rem; z-index:9; border:1px solid #54ebd4; color:#54ebd4; background:#0b1824; }
+.crew-panel[open]+.crew-badge { display:none; }

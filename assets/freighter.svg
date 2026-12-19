@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 390" fill="none">
+<defs>
+ <linearGradient id="top" x2="0.6" y2="1"><stop stop-color="#b3efff" stop-opacity=".53"/><stop offset="1" stop-color="#649eac" stop-opacity=".1"/></linearGradient>
+ <linearGradient id="shade" x2="0.9" y2="1"><stop stop-color="#052738" stop-opacity=".16"/><stop offset="1" stop-color="#020d18" stop-opacity=".72"/></linearGradient>
+ <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#c1e6f4"/><stop offset=".18" stop-color="#6996a9"/><stop offset=".2" stop-color="#36566e"/><stop offset="1" stop-color="#182b3d"/></linearGradient>
+ <pattern id="rib" width="17" height="55" patternUnits="userSpaceOnUse"><path d="M1 6h12v42H1z" fill="#041524" opacity=".53"/><path d="M3 47V7h10" stroke="#010d18" stroke-width="2"/><path d="M3 49h11V8" stroke="#d1ffff" opacity=".48"/></pattern>
+ <pattern id="warn" width="9" height="8" patternUnits="userSpaceOnUse"><path d="M0 8L6 0" stroke="#ffc061" stroke-width="4"/></pattern>
+ <pattern id="plate" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M1 1h38v38H1z" fill="#122636" stroke="#285164"/><path d="M4 4h6M36 36h-6" stroke="#50849a"/></pattern>
+ <g id="rail"><rect width="12" height="78" fill="url(#edge)" stroke="#071924"/><path d="M2 9h8M2 69h8M2 14h8M2 64h8" stroke="#020c18" stroke-width="2"/><path d="M3 22v31" stroke="#91cad3"/><rect x="3" y="3" width="6" height="3" fill="#9effef"/></g>
+ <g id="pod">
+  <g transform="matrix(1 -.42 0 1 98 0)">
+   <rect width="191" height="78" fill="currentColor"/>
+   <rect width="191" height="78" fill="url(#shade)"/>
+   <rect x="9" y="11" width="173" height="55" fill="url(#rib)"/>
+   <path d="M0 4h191M0 73h191" stroke="#122430" stroke-width="7"/>
+   <path d="M1 2h188M1 71h188" stroke="#88abba"/>
+   <use href="#rail"/><use href="#rail" x="179"/><use href="#rail" x="126"/>
+   <rect x="22" y="24" width="81" height="30" fill="#101e29" stroke="#7798a9"/>
+   <text x="28" y="44" fill="#d2e8e8" font-family="monospace" font-size="15" font-weight="bold" letter-spacing="2">HD–032</text>
+   <path d="M143 13h31v8h-31zM143 54h31v8h-31z" fill="url(#warn)"/>
+   <path d="M148 29h23v18h-23z" fill="#0b1c2a"/><path d="M151 32h17M151 36h17M151 40h8" stroke="#a9d0dc"/>
+  </g>
+  <g transform="matrix(1 .42 0 1 0 -41.16)">
+   <rect width="98" height="78" fill="currentColor"/>
+   <rect width="98" height="78" fill="url(#shade)" opacity=".55"/>
+   <path d="M10 7h77v64H10z" stroke="#0a1e2c" stroke-width="6"/>
+   <path d="M17 17l8-6h48l8 6v44l-8 6H25l-8-6z" stroke="#082030" stroke-width="3"/>
+   <path d="M49 10v56M20 24h59M20 52h59" stroke="#082030" stroke-width="5"/>
+   <path d="M29 13v51M69 13v51" stroke="#3a5761" stroke-width="5"/>
+   <path d="M28 13v51M68 13v51" stroke="#d0edff" stroke-width="2"/>
+   <path d="M36 28h26v21H36z" fill="#0b2232"/><path d="M41 38h16" stroke="#5bf9e9" stroke-width="3"/>
+   <use href="#rail"/><use href="#rail" x="86"/>
+  </g>
+  <g transform="matrix(1 -.42 1 .42 0 -41.16)">
+   <rect width="191" height="98" fill="currentColor"/>
+   <rect width="191" height="98" fill="url(#top)" stroke="#adcdd9"/>
+   <path d="M5 5h181v88H5zM10 11h171v76H10z" stroke="#153040" stroke-width="4"/>
+   <path d="M23 18h26l7 7h78l7-7h26v61h-26l-7-7H56l-7 7H23z" fill="#051d2e" fill-opacity=".29" stroke="#1b374b" stroke-width="2"/>
+   <path d="M27 21v53M162 21v53" stroke="#22455a" stroke-dasharray="3 4" stroke-width="7"/>
+   <path d="M81 33L66 48l15 15M97 33L82 48l15 15M113 33L98 48l15 15" stroke="#f4fffc" opacity=".85" stroke-width="6"/>
+   <path d="M1 6h13M1 92h13M177 6h13M177 92h13" stroke="#121e2c" stroke-width="10"/>
+  </g>
+ </g>
+</defs>
+<g transform="matrix(1 -.42 1 .42 15 232)">
+ <rect x="-20" y="-20" width="421" height="270" fill="url(#plate)" stroke="#3a6e81"/>
+ <path d="M0 35V0h35m310 0h35v35M0 195v35h35m310 0h35v-35" stroke="#5be4dc" stroke-width="4"/>
+ <path d="M-40 115h470M190 -50v330" stroke="#4c828a" stroke-dasharray="4 7"/>
+</g>
+<ellipse cx="320" cy="228" rx="209" ry="76" fill="#030911" opacity=".72"/>
+<use href="#pod" x="103" y="212" color="#43849a"/>
+<use href="#pod" x="217" y="260" color="#118a8f"/>
+<use href="#pod" x="103" y="132" color="#ff9f36"/>
+<path d="M170 100h-47L79 56H24m425 91h57l39-39h64M245 309h-52l-26 26H84" stroke="#69cecd" stroke-opacity=".68"/>
+<g fill="#9af5ed"><circle cx="170" cy="100" r="3"/><circle cx="449" cy="147" r="3"/><circle cx="245" cy="309" r="3"/></g>
+<g font-family="monospace" font-size="11" letter-spacing="2" fill="#98d4d7"><text x="24" y="49">BAY 01</text><text x="546" y="101">32 SCU</text><text x="84" y="328">BAY 02</text></g>
+</svg>

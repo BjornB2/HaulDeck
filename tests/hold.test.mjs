@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {getRouteChecklist} from "../assets/route-planner.js";
+import {ships, capacity, assignSections, planHold} from "../assets/hold.js";
+import {readBackup} from "../assets/backup.js";
+function run(ship, amounts){
+  return assignSections({id:"run",name:"Check",status:"active",ship,shipCapacityScu:capacity(ship),spacing:"Balanced",beam:"Ship tractor",zones:[],
+    contracts:[{id:"contract",pickupLocation:"Hub",items:amounts.map((n,i)=>({
+      commodity:"Food",quantityScu:n,loadedScu:0,unloadedScu:0,dropoffLocation:"Stop "+i,id:"line"+i,
+    }))}]},["#123456","#abcdef"]);
+}
+function plan(s){
+  const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  return planHold(s,stops);
+}
+function checkGeometry(p){
+  const cells=new Set();
+  for(const box of p.boxes){
+    const bay=p.bays[box.bay];
+    assert.ok(box.size<=bay.max);
+    assert.ok(box.x+box.w<=bay.w&&box.z+box.h<=bay.h&&box.y+box.d<=bay.d);
+    for(let x=box.x;x<box.x+box.w;x++)for(let y=box.y;y<box.y+box.d;y++)for(let z=box.z;z<box.z+box.h;z++){
+      const index=(z*bay.d+y)*bay.w+x;
+      const key=box.bay+"-"+index;
+      assert.equal(cells.has(key),false);
+      cells.add(key);
+      if(z>0)assert.equal(bay.cells[index-bay.d*bay.w]?.name,box.name);
+    }
+  }
+  assert.equal(cells.size,p.boxes.reduce((n,b)=>n+b.size,0));
+}
+test("Each profile packs its nominal volume without overlaps or floating crates",()=>{
+  for(const ship of Object.keys(ships)){
+    const p=plan(run(ship,[capacity(ship)]));
+    assert.equal(p.missing,0,ship);
+    assert.equal(p.boxes.reduce((n,b)=>n+b.size,0),capacity(ship),ship);
+    checkGeometry(p);
+  }
+});
+test("Ironclad reserves hard-to-reach bays and special vaults",()=>{
+  const p=plan(run("Drake Ironclad",[1080]));
+  assert.equal(p.hard,0);
+  assert.equal(p.boxes.filter(b=>b.bay>=4).length,0);
+  const full=plan(run("Drake Ironclad",[2200]));
+  assert.equal(full.hard,1080);
+  assert.equal(full.boxes.filter(b=>b.bay>=4).length,40);
+});
+test("Different pickup waves reserve space, and stops have access and separation",()=>{
+  const s=run("Drake Corsair",[8,8]);
+  s.contracts[0].items[1].pickupLocation="Outpost";
+  s.pinnedStop="Outpost";
+  const p=plan(s);
+  assert.ok(p.boxes.some(b=>b.phase==="later"));
+  assert.ok(p.buffer>0);
+  assert.equal(p.blocked,false);
+  checkGeometry(p);
+});
+test("Balanced mode releases separation if space is tight",()=>{
+  const p=plan(run("Drake Cutter",[2,2]));
+  assert.equal(p.gap,0);
+  assert.equal(p.missing,0);
+  checkGeometry(p);
+});
+test("Loaded positions survive a new contract, backup and replan",()=>{
+  const s=run("Drake Ironclad",[96,180]);
+  const p=plan(s);
+  s.pins=p.boxes.filter(b=>b.id==="line0");
+  s.contracts[0].items[0].loadedScu=96;
+  s.contracts[0].items[1].quantityScu=400;
+  const text=JSON.stringify({schemaVersion:2,sessions:[s]});
+  const restored=readBackup(text).sessions[0];
+  const next=plan(restored);
+  checkGeometry(next);
+  assert.deepEqual(next.boxes.filter(b=>b.id==="line0").map(b=>[b.bay,b.x,b.y,b.z]),s.pins.map(b=>[b.bay,b.x,b.y,b.z]));
+  assert.throws(()=>readBackup(text.replace('"x":0','"x":999')));
+});
+test("Manual priority follows pickup dependencies and recorded travel costs",()=>{
+  const s=run("Drake Corsair",[8,8]);
+  s.priority="Fastest estimate";
+  const opts={startLocation:"Hub",forceStartStop:true,travel:{'["Hub","Stop 0"]':700,'["Hub","Stop 1"]':80}};
+  assert.equal(getRouteChecklist(s,opts)[1].name,"Stop 1");
+  s.pinnedStop="Stop 0";
+  assert.equal(getRouteChecklist(s,opts)[1].name,"Stop 0");
+});
+test("More than four simultaneous destinations and largest crate preference",()=>{
+  const s=run("Drake Ironclad",[64,64,64,64,64,64]);
+  s.contracts[0].items[0].boxLimit=4;
+  const p=plan(s);checkGeometry(p);
+  assert.equal(p.items.length,6);
+  assert.equal(p.boxes.filter(b=>b.id==="line0").every(b=>b.size<=4),true);
+});
