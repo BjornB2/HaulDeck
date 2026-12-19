@@ -31,6 +31,11 @@ export function initLink({onImage,onTelemetry}) {
       <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
+        <div data-popup-note hidden>Connect opens a temporary window on your game PC’s LAN address. Allow pop-ups for HaulDeck.</div>
+        <div data-blocked role="alert" hidden>
+          <strong>Pop-up blocked</strong>
+          <p>Allow pop-ups for this site in your browser’s address bar or site settings. Then try again below. You can leave Star Citizen closed.</p>
+        </div>
         <button class="primary" data-join>Connect</button>
         <button class="secondary" data-window type="button" hidden>Connect via local window</button>
       </form>
@@ -86,10 +91,14 @@ export function initLink({onImage,onTelemetry}) {
   el("start").onclick=()=>connect(false);
   // Safari and Firefox may reject HTTPS-to-LAN HTTP fetch before it reaches Link.
   const preferWindow=location.protocol==="https:" && !/Chrom(e|ium)\//.test(navigator.userAgent);
-  el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow)};
+  el("popup-note").hidden=!preferWindow;
+  el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow||!el("blocked").hidden)};
   el("window").onclick=()=>{if(el("connect").reportValidity())connect(true,true)};
   async function connect(lan,useWindow=false){
     if(active) return;
+    el("blocked").hidden=true;
+    el("popup-note").hidden=!preferWindow;
+    el("join").textContent="Connect";
     let peer;
     const pin=el("pin").value;
     try {
@@ -113,8 +122,13 @@ export function initLink({onImage,onTelemetry}) {
       if(useWindow){
         // Keep the popup within the user's click, before WebRTC yields control.
         const popup=window.open("about:blank","_blank","popup,width=380,height=180");
-        if(!popup){
-          end("Allow pop-ups for HaulDeck, then click Connect again.");
+        if(!popup||popup.closed){
+          end("Waiting for pop-up permission");
+          el("popup-note").hidden=true;
+          el("blocked").hidden=false;
+          el("window").hidden=true;
+          el("join").textContent="Try opening the Link window again";
+          el("blocked").scrollIntoView({block:"nearest"});
           el("pin").value=pin;
           return;
         }

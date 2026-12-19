@@ -12,3 +12,8 @@
 #link-panel form button {grid-column:1/-1}
 #link-panel [hidden] {display:none}
 #link-panel summary {font-size:.86rem}
+
+#link-panel [data-popup-note],#link-panel [data-blocked] {grid-column:1/-1;font-size:.92rem;line-height:1.45}
+#link-panel [data-popup-note] {color:#b4cfdf}
+#link-panel [data-blocked] {padding:.85rem 1rem;border:1px solid #ffbc64;border-radius:.6rem;background:#332818;color:#ffca80}
+#link-panel [data-blocked] p {margin:.3rem 0 0;color:#ffe7c8}
