@@ -1,5 +1,5 @@
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink} from "./link.js?v=62";
+import {initLink,openLink} from "./link.js?v=63";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=60";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";

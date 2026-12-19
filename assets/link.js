@@ -84,7 +84,9 @@ export function initLink({onImage,onTelemetry}) {
     }
   };
   el("start").onclick=()=>connect(false);
-  el("connect").onsubmit=e=>{e.preventDefault();connect(true)};
+  // Safari and Firefox may reject HTTPS-to-LAN HTTP fetch before it reaches Link.
+  const preferWindow=location.protocol==="https:" && !/Chrom(e|ium)\//.test(navigator.userAgent);
+  el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow)};
   el("window").onclick=()=>{if(el("connect").reportValidity())connect(true,true)};
   async function connect(lan,useWindow=false){
     if(active) return;
@@ -108,6 +110,17 @@ export function initLink({onImage,onTelemetry}) {
         if (peer===active && ["disconnected","failed","closed"].includes(peer.connectionState))
           end("Connection lost. Check the local network and reconnect.");
       };
+      if(useWindow){
+        // Keep the popup within the user's click, before WebRTC yields control.
+        const popup=window.open("about:blank","_blank","popup,width=380,height=180");
+        if(!popup){
+          end("Allow pop-ups for HaulDeck, then click Connect again.");
+          el("pin").value=pin;
+          return;
+        }
+        bridge={popup,receive:null};
+        show("Opening the local Link window on "+ip+"…");
+      }
       let receiving=false;
       const bindChannel=channel=>{
         if(peer!==active || channel.label!=="hauldeck" || receiving) return channel.close();
@@ -167,22 +180,22 @@ export function initLink({onImage,onTelemetry}) {
         bindChannel(channel);
         const description=await peer.createOffer();
         await peer.setLocalDescription(description);
+        if(peer!==active)return;
         const apply=async answer=>{
           if(peer!==active)return;
           if(answer?.type!=="answer")return end("Link is busy or unavailable. Check the game PC.");
           await peer.setRemoteDescription(answer);
         };
         if(useWindow){
+          const {popup}=bridge;
           const receive=e=>{
             if(!bridge||e.source!==bridge.popup||e.origin!==address)return;
             if(e.data?.type==="ready")bridge.popup.postMessage({type:description.type,sdp:description.sdp},address);
             else {window.removeEventListener("message",receive);popup.close();bridge=null;apply(e.data).catch(()=>end("Cannot read Link response."))}
           };
-          const popup=window.open(address+"/pair","_blank","popup,width=380,height=180");
-          if(!popup)return end("Allow the local pairing window and try again.");
-          bridge={popup,receive};
+          bridge.receive=receive;
           window.addEventListener("message",receive);
-
+          popup.location.replace(address+"/pair");
           return;
         }
         const desktop=location.protocol==="hauldeck:";
@@ -211,6 +224,7 @@ export function initLink({onImage,onTelemetry}) {
       show("Waiting for the game PC…");
     } catch {
       if(peer&&peer!==active)return;
+      if(useWindow)return end("Could not start local pairing. Check your browser’s pop-up and WebRTC settings.");
       if(lan){
         el("window").hidden=location.protocol==="hauldeck:";
         end("Could not reach Link. Check the LAN address and firewall."+(el("window").hidden?"":" Allow local network access or try the local window."));
