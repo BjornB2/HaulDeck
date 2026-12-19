@@ -8,6 +8,17 @@ Live app: [https://bjornb2.github.io/HaulDeck/](https://bjornb2.github.io/HaulDe
 
 > Unofficial fan tool. HaulDeck is not affiliated with Cloud Imperium Games, Roberts Space Industries, or Star Citizen.
 
+## HaulDeck 2.0 for Star Citizen Alpha 5.0
+
+- Paste an image with Ctrl+V or Cmd+V on the run dashboard or in a contract. Drag and drop and file selection also work. Crop around the contract for better results. Click a suggested value to fill a field. Cargo and destination suggestions target the last line. Verify everything before saving.
+- The English OCR engine runs locally. The offline cache includes approximately 7 MB of OCR assets. See [third-party notices](public/ocr/NOTICE.txt).
+- Add missing locations with a system or add commodities directly in the form. Changes stay on this browser. The catalog does not claim complete Nyx I coverage.
+- Record faction and guild rank under Contract board. A line can override the default pickup.
+- When multiple contracts have cargo aboard for the current stop, confirm one freight elevator hand-in. Adjust accepted amounts first. Zero keeps rejected cargo aboard. Undo restores the previous progress.
+- No live game connection. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
+
+Run `node --test` with Node 22.18 or newer. See the [compatibility inventory](docs/compatibility.md).
+
 ## AI Disclosure
 
 HaulDeck was built with AI assistance. The code, UI iterations, route planner logic, and documentation were largely designed and implemented together with an AI coding assistant. The app should still be tested during real hauling runs before relying on it heavily.
@@ -50,7 +61,7 @@ Mobile screenshots from a sample hauling run:
 2. Optionally set a start location. New contracts use this as the default pickup location.
 3. Set `Ship max SCU` if you want the route planner to respect your cargo capacity.
 4. Add contracts with `Add contract`.
-5. Add one or more cargo lines per contract. Pickup is shared by the contract; each cargo line has its own commodity, SCU amount, destination, and zone.
+5. Add one or more cargo lines per contract. The main pickup applies by default. Each cargo line has its own commodity, SCU amount, destination, and zone.
 6. Use `Zones` to review or adjust which ship zone belongs to each destination.
 7. Review the `Stop plan`.
 8. Tap `I am here now` when you arrive at a stop.
@@ -132,7 +143,7 @@ No npm install, build step, or server-side runtime is required.
 
 ## Changelog
 
-### Current MVP
+### Original version
 
 - Added multi-line contracts, with shared pickup and per-line commodity, SCU, destination, and zone.
 - Added route planning that accounts for ship SCU capacity, cargo zones, current route location, and high penalties for inter-system jumps.
@@ -144,7 +155,6 @@ No npm install, build step, or server-side runtime is required.
 
 ## Todo
 
-- Support contracts with multiple pickup locations. Current contracts assume one pickup location with multiple destination lines.
 - Add real distance or travel-time data when a reliable source is available, so route planning can optimize more than stops and jumps.
 - Add ship presets for common cargo ships, including default SCU capacity and suggested zone layouts.
 - Add a small built-in route test suite for tricky planner cases, especially merged zones, partial progress, skipped stops, and multi-system hauls.
@@ -175,4 +185,4 @@ No npm install, build step, or server-side runtime is required.
 
 ## Status
 
-HaulDeck is a working MVP. The biggest known limitation is that each contract currently has one pickup location. The planner and zone model are still being refined with real hauling runs.
+The 5.0 workflows require validation with actual game screenshots and in-game runs.

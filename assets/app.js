@@ -1,4 +1,6 @@
-import { getRouteChecklist } from "./route-planner.js?v=49";
+import { capturePanel, bindCapture } from "./capture.js?v=50";
+import { freightRows, handIn } from "./freight.js?v=50";
+import { getRouteChecklist } from "./route-planner.js?v=50";
 
 const DB_NAME = "hauldeck";
 const STORE_NAME = "app";
@@ -31,10 +33,24 @@ let state = {
 
 boot();
 
+document.addEventListener("paste", event => {
+  if (!["dashboard","contract"].includes(state.screen.name) || app.querySelector("dialog[open]")) return;
+  const image = [...event.clipboardData.files].find(file => file.type.startsWith("image/"));
+  if (!image) return;
+  event.preventDefault();
+  if (state.screen.name === "dashboard") {
+    state.screen = {name:"contract",sessionId:state.screen.sessionId};
+    render();
+    window.scrollTo(0,0);
+  }
+  bindCapture(state.catalogs,image);
+});
+
 async function boot() {
   try {
     const [data, catalogs] = await Promise.all([loadData(), loadCatalogs()]);
     state = { ...state, data, catalogs };
+    extendCatalog(data.extraLocations || [], data.extraCommodities || []);
     render();
     registerServiceWorker();
   } catch (error) {
@@ -70,6 +86,8 @@ function createContract(draft) {
   const now = new Date().toISOString();
   return normalizeContract({
     id: createId("contract"),
+    issuer: clean(draft.issuer),
+    rank: clean(draft.rank),
     contractName: clean(draft.contractName),
     pickupLocation: draft.pickupLocation.trim(),
     rewardAuec: numberOrUndefined(draft.rewardAuec),
@@ -77,7 +95,7 @@ function createContract(draft) {
     status: "planned",
     createdAt: now,
     updatedAt: now,
-    items: draft.items.map(createCargoItem),
+    items: draft.items.map(item => createCargoItem(item)),
   });
 }
 
@@ -85,6 +103,8 @@ function updateContract(contract, draft) {
   const existingItems = new Map((contract.items ?? []).map((item) => [item.id, item]));
   return normalizeContract({
     ...contract,
+    issuer: clean(draft.issuer),
+    rank: clean(draft.rank),
     contractName: clean(draft.contractName),
     pickupLocation: draft.pickupLocation.trim(),
     rewardAuec: numberOrUndefined(draft.rewardAuec),
@@ -99,11 +119,12 @@ function createCargoItem(draft, existing) {
   const selectedZoneId = clean(draft.assignedZoneId);
   const assignedZoneIds = locksZone
     ? getItemZoneIds(existing)
-    : selectedZoneId === existing?.assignedZoneId
+    : existing && selectedZoneId === existing.assignedZoneId
       ? getItemZoneIds(existing)
       : selectedZoneId ? [selectedZoneId] : [];
   return normalizeCargoItem({
     id: draft.id || existing?.id || createId("item"),
+    pickupLocation: draft.pickupLocation?.trim() || "",
     commodity: draft.commodity.trim(),
     dropoffLocation: draft.dropoffLocation.trim(),
     quantityScu: Number(draft.quantityScu),
@@ -157,6 +178,7 @@ function normalizeCargoItem(item) {
   const assignedZoneIds = normalizeZoneIds(item.assignedZoneIds ?? item.assignedZoneId);
   return {
     id: item.id || createId("item"),
+    pickupLocation: String(item.pickupLocation || "").trim(),
     commodity: String(item.commodity ?? "").trim(),
     dropoffLocation: String(item.dropoffLocation ?? "").trim(),
     quantityScu,
@@ -197,10 +219,19 @@ function render() {
   app.innerHTML = `
     <div class="app-shell">
       ${renderTopbar(session)}
-      <main>${renderScreen(session)}</main>
+      <main class="screen-${state.screen.name}">${renderScreen(session)}</main>
+      <dialog id="catalog-dialog">
+        <form class="form-grid">
+          <h3 class="wide">Add to local catalog</h3>
+          <label class="wide">Name<input required name="entry" maxlength="100" autocomplete="off"></label>
+          <label class="wide">System<select name="system"><option>Nyx</option><option>Stanton</option><option>Pyro</option></select></label>
+          <button type="button">Cancel</button><button class="primary">Save</button>
+        </form>
+      </dialog>
     </div>
   `;
   bindEvents();
+  bindCapture(state.catalogs);
 }
 
 function renderTopbar(session) {
@@ -208,7 +239,7 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck</p>
+        <p class="eyebrow">HaulDeck 2.0 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
     </header>
@@ -219,7 +250,7 @@ function renderScreen(session) {
   if (state.screen.name === "home") return renderHome();
   if (!session) return `<section class="empty-state"><h1>Session not found</h1><button class="primary" data-nav="home">Back home</button></section>`;
   if (state.screen.name === "dashboard") return renderDashboard(session);
-  if (state.screen.name === "contract") return renderContractForm(session);
+  if (state.screen.name === "contract") return renderContractForm(session) + capturePanel();
   if (state.screen.name === "load") return renderLoadMode(session);
   if (state.screen.name === "zones") return renderZones(session);
   return "";
@@ -231,7 +262,7 @@ function renderHome() {
     <section class="hero-panel">
       <div>
         <p class="eyebrow">Offline cargo run organizer</p>
-        <h2>Stack contracts without mixing cargo.</h2>
+        <h2>Plan a run. Track every delivery.</h2>
       </div>
       <button class="primary" data-action="new-session">New run</button>
     </section>
@@ -273,7 +304,7 @@ function renderDashboard(session) {
   const destinations = new Set(cargo.map((row) => row.item.dropoffLocation)).size;
   const warnings = getWarnings(session);
   return `
-    <section class="card form-card">
+    <div class="flight-grid"><section class="card form-card">
       <label>Hauling run name<input value="${escapeAttribute(session.name)}" data-action="rename-session" data-session-id="${session.id}"></label>
       ${renderStartLocationField(session)}
       <div class="field-group">
@@ -282,9 +313,10 @@ function renderDashboard(session) {
         <span id="ship-capacity-hint" class="field-hint">Keep a safety margin: combo contracts and container sizes may not pack perfectly.</span>
       </div>
       <button class="primary full-width deck-primary-action" data-nav="contract" data-session-id="${session.id}">Add contract</button>
+      <span class="paste-tip">Or paste a screenshot here with Ctrl + V</span>
       <button class="secondary full-width deck-secondary-action" data-nav="zones" data-session-id="${session.id}">Zones</button>
     </section>
-    ${renderRouteChecklist(session)}
+    ${renderRouteChecklist(session) || '<section class="empty-state"><h2>No pending stops</h2><p>Add a contract to plan your next trip.</p></section>'}</div>
     <section class="summary-grid">
       ${summary("Contracts", active.length)}
       ${summary("Lines", cargo.length)}
@@ -333,7 +365,8 @@ function renderContractCard(session, contract) {
     <article class="card contract ${contract.status}">
       <div class="card-header">
         <div>
-          <p class="eyebrow">${escapeHtml(contract.pickupLocation)} -> ${destinations.map(escapeHtml).join(", ")}</p>
+          <p class="eyebrow">${escapeHtml(unique(contract.items.map(item => item.pickupLocation || contract.pickupLocation)).join(", "))} → ${destinations.map(escapeHtml).join(", ")}</p>
+          <p class="muted">${[contract.issuer, contract.rank].filter(Boolean).map(escapeHtml).join(" · ")}</p>
           <h3>${escapeHtml(contract.contractName || `${contract.items.length} cargo line${contract.items.length === 1 ? "" : "s"}`)}</h3>
         </div>
         <span class="pill">${contract.quantityScu} SCU</span>
@@ -341,7 +374,7 @@ function renderContractCard(session, contract) {
       <div class="cargo-lines">
         ${contract.items.map((item) => `
           <div class="cargo-line-summary">
-            <span><strong>${escapeHtml(item.commodity)}</strong><br>${escapeHtml(item.dropoffLocation)}</span>
+            <span><strong>${escapeHtml(item.commodity)}</strong><br>${item.pickupLocation ? escapeHtml(item.pickupLocation) + " → " : ""}${escapeHtml(item.dropoffLocation)}</span>
             <span>${item.quantityScu} SCU<br><span class="muted">${item.loadedScu}/${item.quantityScu} loaded</span></span>
             <span>${renderZonePills(session, item, "mini")}</span>
           </div>
@@ -367,6 +400,8 @@ function renderContractForm(session) {
   const contract = state.screen.contractId ? session.contracts.find((item) => item.id === state.screen.contractId) : null;
   const preset = state.screen.preset ?? {};
   const draft = {
+    issuer: preset.issuer ?? contract?.issuer ?? "",
+    rank: preset.rank ?? contract?.rank ?? "",
     contractName: preset.contractName ?? contract?.contractName ?? "",
     pickupLocation: preset.pickupLocation ?? contract?.pickupLocation ?? session.startLocation ?? "",
     rewardAuec: preset.rewardAuec ?? contract?.rewardAuec ?? "",
@@ -381,13 +416,18 @@ function renderContractForm(session) {
         ${field("Pickup", "pickupLocation", draft.pickupLocation, "locations")}
         ${field("Reward aUEC", "rewardAuec", draft.rewardAuec, "", "text", "0", "Optional", "", "numeric")}
         ${field("Contract name/reference", "contractName", draft.contractName, "", "text", "", "Optional", "wide")}
+        <details class="wide" ${draft.issuer || draft.rank ? "open" : ""}>
+          <summary>Contract board · optional</summary>
+          ${field("Faction / issuer", "issuer", draft.issuer)}
+          ${field("Guild rank required", "rank", draft.rank)}
+        </details>
         <label class="wide">Notes<textarea name="notes" rows="3" placeholder="Optional">${escapeHtml(draft.notes)}</textarea></label>
         <section class="wide cargo-lines-editor">
           <div class="card-header">
             <div>
               <p class="eyebrow">Cargo lines</p>
               <h3>Commodities and destinations</h3>
-              <p class="muted">Add as many cargo lines as this contract contains. Pickup stays shared.</p>
+              <p class="muted">Add as many cargo lines as this contract contains. Each line uses the main pickup unless overridden.</p>
             </div>
           </div>
           ${draft.items.map((item, index) => renderCargoLineEditor(session, item, index, draft.items.length)).join("")}
@@ -457,6 +497,9 @@ function renderCargoLineEditor(session, item, index, itemCount) {
         <button class="danger-button" type="button" data-action="remove-cargo-line" data-item-index="${index}" ${itemCount <= 1 ? "disabled" : ""}>Remove</button>
       </div>
       <input type="hidden" name="itemId" value="${escapeAttribute(item.id ?? "")}">
+      <details class="wide" ${item.pickupLocation ? "open" : ""}><summary>Different pickup</summary>
+        ${selectField("Pickup override", "itemPickup", item.pickupLocation, state.catalogs.locationOptions, "Use main pickup")}
+      </details>
       ${field("Drop-off", "itemDropoffLocation", item.dropoffLocation, "locations")}
       ${field("Commodity", "itemCommodity", item.commodity, "commodities")}
       ${field("Quantity SCU", "itemQuantityScu", item.quantityScu ?? 1, "", "text", "1", "", "", "numeric")}
@@ -501,6 +544,7 @@ function renderActionsMode(session) {
     ${unloadGroups.length ? `
       <section class="stack">
         <h3 class="section-title">Unload here first</h3>
+        ${renderFreight(session, actionLocation)}
         ${unloadGroups.map((group) => renderUnloadZoneGroup(session, group)).join("")}
       </section>
     ` : actionLocation ? `<section class="empty-state compact-empty"><h2>No unload here</h2><p>Nothing loaded is due at this location.</p></section>` : ""}
@@ -513,10 +557,10 @@ function renderActionsMode(session) {
             <div class="contract-group-heading">
               <div>
                 <p class="eyebrow">Load contract ${index + 1}</p>
-                <h3>${escapeHtml(contract.contractName || `${contract.pickupLocation} pickup`)}</h3>
+                <h3>${escapeHtml(contract.contractName || `${actionLocation} pickup`)}</h3>
               </div>
               <span class="pill contract-scu-pill">${getRemainingScu(rows)} SCU</span>
-              <p class="muted wide-row">${escapeHtml(contract.pickupLocation)} -> ${escapeHtml(unique(rows.map((row) => row.item.dropoffLocation)).join(", "))}</p>
+              <p class="muted wide-row">${escapeHtml(actionLocation)} → ${escapeHtml(unique(rows.map((row) => row.item.dropoffLocation)).join(", "))}</p>
               <p class="contract-commodity-summary wide-row">${escapeHtml(formatCommodityTotals(rows))}</p>
             </div>
             <div class="contract-group-body">
@@ -591,7 +635,7 @@ function renderProgressCard(session, contract, item, mode) {
     <article class="card contract ${contract.status} zone-accent-card" style="--zone-color: ${escapeAttribute(zoneColor)};">
       <div class="card-header">
         <div>
-          <p class="eyebrow">${isLoad ? `To ${escapeHtml(item.dropoffLocation)}` : `From ${escapeHtml(contract.pickupLocation)}`}</p>
+          <p class="eyebrow">${isLoad ? `To ${escapeHtml(item.dropoffLocation)}` : `From ${escapeHtml(item.pickupLocation || contract.pickupLocation)}`}</p>
           <h3>${escapeHtml(item.commodity)}</h3>
           ${isLoad ? "" : `<p class="muted">${escapeHtml(item.commodity)} · ${escapeHtml(item.loadedScu - item.unloadedScu)} SCU for ${escapeHtml(item.dropoffLocation)}</p>`}
           ${contract.contractName ? `<p class="muted">${escapeHtml(contract.contractName)}</p>` : ""}
@@ -636,7 +680,7 @@ function renderZones(session) {
           <div>
             <p class="eyebrow">${escapeHtml(item.dropoffLocation)}</p>
             <h3>${escapeHtml(item.commodity)}</h3>
-            <p class="muted">${escapeHtml(contract.pickupLocation)}</p>
+            <p class="muted">${escapeHtml(item.pickupLocation || contract.pickupLocation)}</p>
             <div class="assignment-zone-current">Current ${renderZonePills(session, item, "mini")}</div>
           </div>
           <select data-action="assign-zone" data-contract-id="${contract.id}" data-item-id="${item.id}" ${item.loadedScu > 0 ? "disabled" : ""}>
@@ -650,6 +694,24 @@ function renderZones(session) {
 }
 
 function bindEvents() {
+  bindCatalog();
+  const freight = app.querySelector("#freight");
+  if (freight) {
+    const amounts = () => [...freight.querySelectorAll("input")].map(input => input.valueAsNumber);
+    freight.oninput = () => {
+      const total = amounts().reduce((a,b) => a+b, 0);
+      freight.querySelector("button").disabled = !total || !freight.checkValidity();
+      freight.querySelector("output").textContent = total || 0;
+    };
+    freight.onsubmit = async event => {
+      event.preventDefault();
+      const session = getCurrentSession();
+      const contracts = handIn(session, getActionLocation(), amounts()).map(normalizeContract);
+      freight.querySelector("button").disabled = true;
+      pushUndo(session);
+      await saveSession({ ...session, contracts, updatedAt: new Date().toISOString() });
+    };
+  }
   app.querySelectorAll("[data-nav]").forEach((element) => {
     element.addEventListener("click", () => {
       const name = element.dataset.nav;
@@ -736,11 +798,11 @@ async function refreshAppCache() {
   try {
     if ("caches" in window) {
       const keys = await caches.keys();
-      await Promise.all(keys.map((key) => caches.delete(key)));
+      await Promise.all(keys.filter(key => /^hauldeck-v\d+$/.test(key)).map((key) => caches.delete(key)));
     }
     if ("serviceWorker" in navigator) {
       const registrations = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(registrations.map((registration) => registration.unregister()));
+      await Promise.all(registrations.filter(r => r.scope === new URL("./", location.href).href).map((registration) => registration.unregister()));
     }
   } finally {
     window.location.replace(`${window.location.pathname}?refresh=${Date.now()}`);
@@ -1063,7 +1125,7 @@ function autoAssignZonesForLocation(session, location) {
   const availableZones = session.zones.filter((zone) => !usedZones.has(zone.id));
   const plannedZoneIdsByItem = new Map();
   groupAssignableItems(activeContracts, (contract, item) =>
-    contract.pickupLocation === location &&
+    (item.pickupLocation || contract.pickupLocation) === location &&
     item.loadedScu < item.quantityScu &&
     item.loadedScu <= 0
   ).forEach((group) => {
@@ -1072,7 +1134,7 @@ function autoAssignZonesForLocation(session, location) {
   });
 
   const contracts = session.contracts.map((contract) => {
-    if (contract.status === "cancelled" || contract.pickupLocation !== location) return contract;
+    if (contract.status === "cancelled") return contract;
     return normalizeContract({
       ...contract,
       items: contract.items.map((item) => {
@@ -1294,10 +1356,13 @@ function collectDraftFromForm() {
   return {
     pickupLocation: form.elements.pickupLocation?.value ?? "",
     rewardAuec: form.elements.rewardAuec?.value ?? "",
+    issuer: form.elements.issuer.value,
+    rank: form.elements.rank.value,
     contractName: form.elements.contractName?.value ?? "",
     notes: form.elements.notes?.value ?? "",
     items: rows.map((row) => ({
       id: row.querySelector('[name="itemId"]')?.value ?? "",
+      pickupLocation: row.querySelector('[name="itemPickup"]').value,
       dropoffLocation: row.querySelector('[name="itemDropoffLocation"]')?.value ?? "",
       commodity: row.querySelector('[name="itemCommodity"]')?.value ?? "",
       quantityScu: row.querySelector('[name="itemQuantityScu"]')?.value ?? "1",
@@ -1354,12 +1419,13 @@ function selectField(label, name, value, options, placeholder = "Select", action
     dataset.sessionId ? `data-session-id="${escapeAttribute(dataset.sessionId)}"` : "",
   ].filter(Boolean).join(" ");
   return `
-    <label class="${className}">${label}
-      <select ${name ? `name="${escapeAttribute(name)}"` : ""} ${dataAttributes}>
+    <div class="catalog-field ${className}"><label>${label}
+      <select data-catalog="${name === 'itemCommodity' ? 'commodity' : 'location'}" ${name ? `name="${escapeAttribute(name)}"` : ""} ${dataAttributes}>
         <option value="">${escapeHtml(placeholder)}</option>
         ${normalizedOptions.map((option) => `<option value="${escapeAttribute(option)}" ${option === valueString ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
       </select>
     </label>
+    <button class="catalog-add" type="button">+ Add missing ${name === 'itemCommodity' ? 'commodity' : 'location'}</button></div>
   `;
 }
 
@@ -1383,6 +1449,7 @@ function getSessionLocations(session) {
   session.contracts.forEach((contract) => {
     if (contract.pickupLocation) locations.add(contract.pickupLocation);
     contract.items.forEach((item) => {
+      if (item.pickupLocation) locations.add(item.pickupLocation);
       if (item.dropoffLocation) locations.add(item.dropoffLocation);
     });
   });
@@ -1395,7 +1462,7 @@ function getLoadRows(session) {
   return allCargo(session).filter(({ contract, item }) =>
     contract.status !== "cancelled" &&
     item.loadedScu < item.quantityScu &&
-    (!actionLocation || contract.pickupLocation === actionLocation),
+    (!actionLocation || (item.pickupLocation || contract.pickupLocation) === actionLocation),
   );
 }
 
@@ -1499,7 +1566,7 @@ function getDestinationSummaries(session) {
       summary.lines += 1;
       summary.commodities.add(item.commodity);
       getItemZoneIds(item).forEach((zoneId) => summary.zones.add(zoneName(session, zoneId)));
-      if (item.loadedScu < item.quantityScu) summary.pickupsNeeded.add(contract.pickupLocation);
+      if (item.loadedScu < item.quantityScu) summary.pickupsNeeded.add(item.pickupLocation || contract.pickupLocation);
       summaries.set(item.dropoffLocation, summary);
     });
 
@@ -1626,4 +1693,80 @@ function escapeHtml(value) {
 
 function escapeAttribute(value) {
   return escapeHtml(value);
+}
+
+function renderFreight(session, location) {
+  const rows = freightRows(session, location);
+  const count = new Set(rows.map(row => row.contract.id)).size;
+  if (count < 2) return "";
+  return `
+    <form id="freight" class="card">
+      <p class="eyebrow">Freight elevator · ${count} contracts</p>
+      <h3>${escapeHtml(formatCommodityTotalsForUnload(rows))}</h3>
+      <p class="muted">Confirm only what the elevator accepted. Enter 0 for rejected cargo.</p>
+      <details>
+        <summary>Adjust accepted quantities</summary>
+        ${rows.map(({contract, item, remaining}) => `
+          <label>
+            <span>${escapeHtml(item.commodity)} · ${remaining} SCU
+              <small>${escapeHtml(contract.contractName || "Contract " + (session.contracts.indexOf(contract)+1))} · ${escapeHtml(item.pickupLocation || contract.pickupLocation)}</small>
+            </span>
+            <input required type="number" inputmode="numeric" min="0" max="${remaining}" value="${remaining}">
+          </label>`).join("")}
+      </details>
+      <button class="primary full-width">Mark <output>${rows.reduce((n,r)=>n+r.remaining,0)}</output> SCU delivered</button>
+    </form>`;
+}
+
+function extendCatalog(locations, commodities) {
+  const catalog = state.catalogs;
+  catalog.locations.push(...locations);
+  catalog.locationOptions = getLocationOptions(catalog.locations);
+  catalog.locationSystems = getLocationSystems(catalog.locations);
+  catalog.commodities = unique([...catalog.commodities, ...commodities]).sort();
+}
+
+function bindCatalog() {
+  const dialog = app.querySelector("#catalog-dialog");
+  const form = dialog.querySelector("form");
+  const entry = form.elements.entry;
+  const system = form.elements.system;
+  let target;
+  for (const button of app.querySelectorAll(".catalog-add")) {
+    button.onclick = () => {
+      target = button.previousElementSibling.querySelector("select");
+      system.parentElement.style.display = target.dataset.catalog === "location" ? "" : "none";
+      entry.value = "";
+      dialog.showModal();
+      entry.focus();
+    };
+  }
+  form.querySelector("button").onclick = () => dialog.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const name = entry.value.trim().replace(/\s+/g," ");
+    if (!name) return;
+    const matches = text => text.toLowerCase() === name.toLowerCase();
+    const kind = target.dataset.catalog;
+    const location = kind === "location";
+    const existing = location
+      ? state.catalogs.locations.find(row => matches(row.name) || (row.system === system.value && row.aliases.some(matches)))?.name
+      : state.catalogs.commodities.find(matches);
+    if (!existing) {
+      const locations = location ? [{ name, system:system.value, aliases:[] }] : [];
+      const commodities = location ? [] : [name];
+      await persist({ ...state.data,
+        extraLocations: [...(state.data.extraLocations || []), ...locations],
+        extraCommodities: [...(state.data.extraCommodities || []), ...commodities],
+      });
+      extendCatalog(locations, commodities);
+    }
+    const value = existing || name;
+    for (const select of app.querySelectorAll(`select[data-catalog="${kind}"]`)) {
+      if (![...select.options].some(o => o.value === value)) select.add(new Option(value,value));
+    }
+    target.value = value;
+    dialog.close();
+    target.dispatchEvent(new Event("change"));
+  };
 }

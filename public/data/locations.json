@@ -70,6 +70,7 @@
   { "name": "Shubin Mining Facility SMCa-8", "system": "Stanton", "aliases": ["SMCa-8"] },
 
   { "name": "Pyro Gateway", "system": "Stanton", "aliases": ["Stanton Pyro Gateway"] },
+  { "name": "Nyx Gateway (Stanton)", "system": "Stanton", "aliases": ["Stanton Nyx Gateway"] },
   { "name": "Terra Gateway", "system": "Stanton", "aliases": ["Stanton Terra Gateway"] },
   { "name": "ARC-L1 Wide Forest Station", "system": "Stanton", "aliases": ["ARC-L1"] },
   { "name": "ARC-L2 Lively Pathway Station", "system": "Stanton", "aliases": ["ARC-L2"] },

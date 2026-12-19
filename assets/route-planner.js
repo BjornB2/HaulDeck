@@ -13,7 +13,7 @@ export function getRouteChecklist(session, options = {}) {
     .map(({ contract, item }, index) => ({
       index,
       contract,
-      pickupLocation: contract.pickupLocation,
+      pickupLocation: item.pickupLocation || contract.pickupLocation,
       item: { ...item },
     }));
   const stops = findOptimizedRouteStops(session, rows, {
