@@ -258,3 +258,41 @@ test("Foreground crates cover the rear wall and hidden badges stay off other car
   const turned=draw(p,s,"3D",-1,0);
   assert.ok(turned.indexOf('data-line="line0"')<turned.indexOf('data-line="line1"'));
 });
+
+import {activeVisit,loadContract} from "../assets/stop.js";
+test("One Done loads only the active contract at this pickup and preserves its positions",()=>{
+  const s=run("Drake Ironclad",[32,16,8,64]);
+  const [a,b,later,other]=s.contracts[0].items;
+  later.pickupLocation="Elsewhere";
+  other.dropoffLocation=a.dropoffLocation;
+  s.contracts[0].items=[a,b,later];
+  s.contracts.push({id:"second",contractName:"same",pickupLocation:"Hub",items:[other]});
+  s.contracts[0].contractName="same";
+  const stops=[{name:"Hub",sequence:1,loadScu:112,loads:[a,b,other].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:a.dropoffLocation,sequence:2,unloadScu:96,loads:[]},
+    {name:b.dropoffLocation,sequence:3,unloadScu:16,loads:[]}];
+  const work=activeVisit(s,stops,"Hub");
+  assert.equal(work.contract.id,"contract");
+  assert.equal(work.loadScu,48);
+  assert.equal(work.stopScu,112);
+  const local=localPlan(s,stops,work);
+  assert.equal(local.missing,0);
+  assert.ok(local.boxes.every(box=>work.loads.has(box.id)));
+  assert.equal(loadContract(s,stops,"Hub","second"),null);
+  const next=loadContract(s,stops,"Hub","contract");
+  assert.deepEqual(next.contracts.flatMap(c=>c.items.map(i=>i.loadedScu)),[32,16,0,0]);
+  assert.equal(a.loadedScu,0);
+  assert.equal(next.pins.reduce((sum,b)=>sum+b.size,0),48);
+  const rest=[{...stops[0],loads:[stops[0].loads[2]],loadScu:64},...stops.slice(1)];
+  assert.equal(activeVisit(next,rest,"Hub").contract.id,"second");
+  assert.equal(loadContract(next,rest,"Hub","contract"),null);
+  assert.equal(loadContract(next,rest,a.dropoffLocation,"second"),null);
+  checkGeometry(planHold(next,rest));
+});
+
+test("Manual zones only confirm the current trip's planned SCU",()=>{
+  const s=run("Drake Ironclad",[80]);
+  s.ship="";
+  const stops=[{name:"Hub",loadScu:24,loads:[{id:"line0",amount:24}]}];
+  assert.equal(loadContract(s,stops,"Hub","contract").contracts[0].items[0].loadedScu,24);
+});

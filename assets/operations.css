@@ -99,3 +99,8 @@
   .screen-load .map-key { margin: 0; }
   .screen-load .manifest > .eyebrow { margin: .45rem 0; }
 }
+
+.contract-load { padding: .65rem .25rem .85rem; border-bottom: 1px solid #254050; }
+.contract-load h3 { margin: .35rem 0; overflow-wrap: anywhere; }
+.contract-load .eyebrow { color: var(--action); margin: 0; }
+.manifest .contract-done { position: sticky; bottom: 0; background: var(--action); color: #041722; }

@@ -1,10 +1,10 @@
 import {exampleContracts} from "./example.js?v=57";
 import {initLink,openLink,captureState,captureNow} from "./link.js?v=69";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=60";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";
-import {visit} from "./stop.js?v=60";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
+import {readBackup} from "./backup.js?v=75";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=75";
+import {visit,activeVisit,loadContract} from "./stop.js?v=75";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=75";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=74";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -617,14 +617,20 @@ function renderActionsMode(session) {
   const actionLocation = getActionLocation();
   const canUndo = state.undo?.session?.id === session.id;
   const stops=routeFor(session);
-  const work=visit(session,stops,actionLocation);
+  const work=activeVisit(session,stops,actionLocation);
+  const c=work.contract;
+  const header=c?`<header class="contract-load"><p class="eyebrow">Load contract · ${work.loadScu} SCU</p>
+    <h3>${escapeHtml(c.contractName||"Contract "+(session.contracts.indexOf(c)+1))}</h3>
+    <small>${[c.issuer,c.rewardAuec?c.rewardAuec+" aUEC":"",work.remaining>1?(work.remaining-1)+" more here":"Last at this stop"].filter(Boolean).map(escapeHtml).join(" · ")}</small></header>`:"";
+  const done=c?`<button class="primary full-width contract-done" data-action="load-contract" data-contract-id="${escapeAttribute(c.id)}">✓ Done · ${work.loadScu} SCU loaded</button>`:"";
   const hasUnload=state.screen.hadUnload||work.unloadScu>0;
   const hasLoad=state.screen.hadLoad||work.loadScu>0;
   const unloading=work.phase==="unload";
   const rows=unloading?getUnloadRows(session):getLoadRows(session).filter(r=>work.loads.has(r.item.id));
   const owners=new Map(rows.map(({item,contract})=>[item.id,contract]));
   const button=(item,amount)=>{
-    const label=unloading?"Unloaded":"Loaded";
+    if(!unloading)return "";
+    const label="Unloaded";
     return `<button class="task-check" data-action="max-${work.phase}" data-contract-id="${escapeAttribute(owners.get(item.id).id)}" data-item-id="${escapeAttribute(item.id)}" aria-label="${label} ${amount} SCU · ${escapeAttribute(item.commodity)}">✓ ${label}</button>`;
   };
   const freight=unloading?renderFreight(session,actionLocation):"";
@@ -638,18 +644,18 @@ function renderActionsMode(session) {
     `<details><summary>Bulk unload · ${n} lines</summary>
       <button class="secondary full-width" data-action="max-unload-zone" data-zone-id="${escapeAttribute(key)}">✓ Unloaded all ${n} lines · ${escapeHtml(key.split("|").map(id=>zoneName(session,id)).join(", "))}</button></details>`
   ).join("")+(freight||tip?`<details><summary>${freight?"Freight elevator · accepted amounts":"Cargo elevator tip"}</summary>${freight||tip}</details>`:"");
-  const manual=()=>`<section class="card manifest">${rows.map(({item,contract})=>{
+  const manual=()=>`<section class="card manifest">${header}${rows.map(({item,contract})=>{
     const amount=unloading?item.loadedScu-item.unloadedScu:work.loads.get(item.id);
     return `<div class="task-line"><div>${escapeHtml(item.commodity)} · ${amount} SCU
       <small>${unloading?"From "+escapeHtml(item.pickupLocation||contract.pickupLocation):"Deliver to "+escapeHtml(item.dropoffLocation)}</small>
       ${renderZonePills(session,item)}</div>${button(item,amount)}</div>`;
-  }).join("")}${extras}</section>`;
+  }).join("")}${done}${extras}</section>`;
   return `
     <section class="mode-header">
       <h2>${escapeHtml(actionLocation || "Choose a stop")}</h2>
       <div class="visit-steps" data-phase="${work.phase}">
       ${hasUnload?`<span aria-current="${unloading?"step":"false"}">1 · Unload ${unloading?work.unloadScu+" SCU":"✓"}</span>`:""}
-      ${hasLoad?`<span aria-current="${work.phase==="load"?"step":"false"}">${hasUnload?2:1} · Load ${unloading?"· Finish unloading first":work.phase==="blocked"?"· No space":work.loadScu?work.loadScu+" SCU":"✓"}</span>`:""}
+      ${hasLoad?`<span aria-current="${work.phase==="load"?"step":"false"}">${hasUnload?2:1} · Load ${unloading?"· Finish unloading first":work.phase==="blocked"?"· No space":work.loadScu?(work.stopScu??work.loadScu)+" SCU here":"✓"}</span>`:""}
       </div>
       <div class="button-row">
         ${canUndo ? `<button class="secondary" data-action="undo-progress">Undo</button>` : ""}
@@ -657,7 +663,7 @@ function renderActionsMode(session) {
       </div>
     </section>
     ${work.phase==="done"?'<h3>Visit complete</h3>':work.phase==="blocked"?'<h3>No space for this pickup. Check the hold layout.</h3>':
-      session.ship?mapPanel(session,stops,actionLocation,{button,extras}):manual()}
+      session.ship?mapPanel(session,stops,actionLocation,{button,extras,header,done,work}):manual()}
   `;
 }
 
@@ -770,13 +776,23 @@ function bindEvents() {
     if (action === "add-cargo-line") element.addEventListener("click", addCargoLine);
     if (action === "remove-cargo-line") element.addEventListener("click", () => removeCargoLine(Number(element.dataset.itemIndex)));
     if (action === "max-unload-zone") element.addEventListener("click", () => maxUnloadZone(element.dataset.zoneId));
-    if (action==="max-load" || action==="max-unload") element.addEventListener("click", event => {
+    if (action==="load-contract" || action==="max-unload") element.addEventListener("click", event => {
       // The next line can move under the pointer after the DOM is replaced.
       if(event.detail>0){
         const {timeStamp,clientX,clientY}=event;
         if(lastCheck && timeStamp-lastCheck.timeStamp<400 &&
           Math.hypot(clientX-lastCheck.clientX,clientY-lastCheck.clientY)<8)return;
         lastCheck={timeStamp,clientX,clientY};
+      }
+      if(action==="load-contract"){
+        const session=getCurrentSession();
+        const next=loadContract(session,routeFor(session),getActionLocation(),element.dataset.contractId);
+        if(!next)return;
+        element.disabled=true;
+        const updatedAt=new Date().toISOString();
+        next.contracts=next.contracts.map(c=>c.id===element.dataset.contractId?normalizeContract({...c,updatedAt}):c);
+        pushUndo(session);
+        return saveSession({...next,updatedAt});
       }
       maxProgress(element.dataset.contractId,element.dataset.itemId,action.slice(4));
     });

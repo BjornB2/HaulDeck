@@ -1,5 +1,5 @@
-import {localPlan, visit, timeline, previewStep} from "./stop.js?v=60";
-import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=60";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=75";
+import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=75";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -211,7 +211,8 @@ function manifest(s,p,actions) {
   for(const phase of work?[unloading?"loaded":"next"]:["next","later","loaded"]) {
     const groups=p.items.filter(i=>i[phase]).sort((a,b)=>phase==="loaded"?a.order-b.order:b.order-a.order);
     if(!groups.length)continue;
-    if(work)list.push(`<p class="eyebrow">${unloading?"Unload here":"Load here · in order"} · ${esc(work.location)}</p>`);
+    if(actions?.header)list.push(actions.header);
+    else if(work)list.push(`<p class="eyebrow">${unloading?"Unload here":"Load here · in order"} · ${esc(work.location)}</p>`);
     else list.push(`<p class="eyebrow">${{next:"Load in this order",later:"Reserve for later pickups",loaded:"On board · delivery order"}[phase]}</p>`);
     for(const i of groups){
       const zone=s.zones.find(z=>z.destination===i.name);
@@ -233,13 +234,14 @@ function manifest(s,p,actions) {
         ${actions?actions.button(i,amount)+"</div>":""}`);
     }
   }
+  if(actions?.done)list.push(actions.done);
   if(work&&!list.length)return "<p>No crates to place in this step.</p>";
   return list.join("") || "<p>Add a contract to generate destination stacks.</p>";
 }
 
 export function mapPanel(s,stops,location="",actions=null) {
   if(!s.ship)return "";
-  const work=location?visit(s,stops,location):null;
+  const work=actions?.work??(location?visit(s,stops,location):null);
   const p=work?localPlan(s,stops,work):planHold(s,stops);
   const loaded=aboard(s),planned=work?work.loadScu:p.items.reduce((n,i)=>n+i.next+i.later,0),cap=capacity(s.ship);
   const notes=[
@@ -278,7 +280,7 @@ export function bindMap(s,stops,location="") {
   if(key!==lastView){
     lastView=key;rotation=entryRotation(s);mode="3D";layer=-1;
   }
-  const plan=location?localPlan(s,stops,visit(s,stops,location)):planHold(s,stops);
+  const plan=location?localPlan(s,stops,(panel.closest(".screen-load")?activeVisit:visit)(s,stops,location)):planHold(s,stops);
   const view=panel.querySelector(".map-view");
   const select=panel.querySelector("[data-layer]");
   if(layer>=select.options.length-1)layer=-1;

@@ -93,6 +93,17 @@ export function assignSections(s, colors) {
   })}))};
 }
 
+// Start with the contract reaching furthest down the route. Use the same
+// priority within each destination so later contracts never support earlier ones.
+export function pickupOrder(session,stops){
+  const next=new Set(stops[0]?.loads?.map(row=>row.id));
+  const order=new Map();
+  for(const stop of stops)if(stop.unloadScu&&!order.has(stop.name))order.set(stop.name,stop.sequence);
+  return session.contracts.map(contract=>({
+    contract,depth:Math.max(...contract.items.filter(i=>next.has(i.id)).map(i=>order.get(i.dropoffLocation)??Infinity))
+  })).filter(row=>row.depth!==-Infinity).sort((a,b)=>b.depth-a.depth).map(row=>row.contract);
+}
+
 function wave(session, stops) {
   const items = cargo(session).map(item=>({
     ...item, name:item.dropoffLocation, loaded:item.loadedScu-item.unloadedScu, next:0, later:0,
@@ -105,7 +116,10 @@ function wave(session, stops) {
       if(row) row[index?"later":"next"]+=load.amount;
     }
   }
-  return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order || b.quantityScu-a.quantityScu);
+  const priority=new Map(pickupOrder(session,stops).flatMap((c,index)=>c.items.map(i=>[i.id,index])));
+  const rank=i=>i.next?priority.get(i.id):Infinity;
+  return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order ||
+    rank(a)-rank(b) || b.quantityScu-a.quantityScu);
 }
 
 function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
