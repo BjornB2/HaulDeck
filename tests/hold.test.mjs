@@ -208,4 +208,20 @@ test("Both Orison piles carry stack 2 at the Ironclad delivery",()=>{
     assert.equal(svg.match(/>2<\/text>/g)?.length,2);
     assert.equal(svg.match(/<circle /g)?.length,2);
   }
+  const lines=frame.s.contracts.flatMap(c=>c.items).filter(item=>item.dropoffLocation==="Orison");
+  assert.equal(lines.length,2);
+  for(const removed of lines){
+    const copy=structuredClone(frame.s);
+    const line=copy.contracts.flatMap(c=>c.items).find(item=>item.id===removed.id);
+    line.unloadedScu=line.loadedScu;
+    const stops=getRouteChecklist(copy,{startLocation:"Orison",forceStartStop:true});
+    const work=visit(copy,stops,"Orison");
+    const kept=lines.find(item=>item!==removed);
+    assert.deepEqual([...work.unloadIds],[kept.id]);
+    assert.equal(work.unloadScu,kept.loadedScu);
+    const remaining=localPlan(copy,stops,work);
+    const placement=({id,bay,x,y,z,size})=>[id,bay,x,y,z,size];
+    assert.deepEqual(remaining.boxes.filter(b=>!b.context).map(placement),p.boxes.filter(b=>b.id===kept.id).map(placement));
+    assert.equal(draw(remaining,copy,"3D",-1,1).match(/>2<\/text>/g)?.length,1);
+  }
 });

@@ -600,7 +600,8 @@ function renderActionsMode(session) {
     zones.set(key,(zones.get(key)||0)+1);
   }
   const extras=[...zones].filter(([,n])=>n>1).map(([key,n])=>
-    `<button class="secondary full-width" data-action="max-unload-zone" data-zone-id="${escapeAttribute(key)}">✓ Unloaded all ${n} lines · ${escapeHtml(key.split("|").map(id=>zoneName(session,id)).join(", "))}</button>`
+    `<details><summary>Bulk unload · ${n} lines</summary>
+      <button class="secondary full-width" data-action="max-unload-zone" data-zone-id="${escapeAttribute(key)}">✓ Unloaded all ${n} lines · ${escapeHtml(key.split("|").map(id=>zoneName(session,id)).join(", "))}</button></details>`
   ).join("")+(freight||tip?`<details><summary>${freight?"Freight elevator · accepted amounts":"Cargo elevator tip"}</summary>${freight||tip}</details>`:"");
   const manual=()=>`<section class="card manifest">${rows.map(({item,contract})=>{
     const amount=unloading?item.loadedScu-item.unloadedScu:work.loads.get(item.id);
@@ -671,6 +672,7 @@ function renderZones(session) {
   `;
 }
 
+let lastCheck;
 function bindEvents() {
   bindCatalog();
   bindTools();
@@ -733,7 +735,16 @@ function bindEvents() {
     if (action === "add-cargo-line") element.addEventListener("click", addCargoLine);
     if (action === "remove-cargo-line") element.addEventListener("click", () => removeCargoLine(Number(element.dataset.itemIndex)));
     if (action === "max-unload-zone") element.addEventListener("click", () => maxUnloadZone(element.dataset.zoneId));
-    if (action?.startsWith("max-") && action !== "max-unload-zone") element.addEventListener("click", () => maxProgress(element.dataset.contractId, element.dataset.itemId, action.replace("max-", "")));
+    if (action==="max-load" || action==="max-unload") element.addEventListener("click", event => {
+      // The next line can move under the pointer after the DOM is replaced.
+      if(event.detail>0){
+        const {timeStamp,clientX,clientY}=event;
+        if(lastCheck && timeStamp-lastCheck.timeStamp<400 &&
+          Math.hypot(clientX-lastCheck.clientX,clientY-lastCheck.clientY)<8)return;
+        lastCheck={timeStamp,clientX,clientY};
+      }
+      maxProgress(element.dataset.contractId,element.dataset.itemId,action.slice(4));
+    });
     if (action === "current-location") element.addEventListener("change", (event) => {
       setStartLocation(element.dataset.sessionId, event.currentTarget.value);
     });
