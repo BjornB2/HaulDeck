@@ -131,3 +131,20 @@ test("Separate shared totals never multiply or assume pickup quantities",()=>{
   const known=objectiveDraft({objectives:objectives.replace("Collect Waste","Collect 2 SCU Waste")},catalog);
   assert.deepEqual(known.items.map(i=>i.quantityScu),[2,4,null,null]);
 });
+
+test("A damaged repeated pickup is flagged, never guessed from an unrelated location",()=>{
+  const objectives=[
+    ["Hydrogen Fuel","Modern Icarus Station",60],
+    ["Quantum Fuel","Red Crossroads Station",85],
+    ["Ship Ammunition","Modern Icarus Station",91],
+    ["Hydrogen Fuel","Red Crossroads Station",59],
+  ].map(([cargo,to,total],index)=>"Deliver "+cargo+" to "+to+": 0/"+total+" SCU Collect "+cargo+" from "+(index===3?"Port Tressiler":"Port Tressler")+".").join("\n");
+  const draft=objectiveDraft({objectives},catalog);
+  assert.deepEqual(draft.review,["Port Tressler"]);
+  assert.deepEqual(draft.items.map(row=>row.quantityScu),[60,85,91,59]);
+  assert.equal(objectiveDraft({objectives:objectives.replace("Port Tressiler","Unknown Station")},catalog),null);
+  assert.equal(objectiveDraft({objectives:objectives.replaceAll("Port Tressler","Orison")},catalog),null);
+  const different=objectiveDraft({objectives:objectives.replace("Port Tressiler","Orison")},catalog);
+  assert.deepEqual(different.review,[]);
+  assert.equal(different.items[3].pickupLocation,"Orison");
+});

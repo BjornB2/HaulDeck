@@ -38,16 +38,47 @@ export function readContract(text, catalog) {
     rewards:numbers(text,/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
 }
 
+// Only repair a damaged pickup when the same name was already read clearly
+// elsewhere and no other catalogue entry is close.
+function repeatedPickup(fragment,known,catalog){
+  const normalize=s=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const token=normalize(fragment);
+  if(token.length<7)return;
+  const close=name=>{
+    const target=normalize(name);
+    const limit=Math.min(3,Math.floor(target.length/4));
+    if(Math.abs(target.length-token.length)>limit)return false;
+    let prev=Array.from({length:token.length+1},(_,i)=>i);
+    for(const ch of target){
+      const next=[prev[0]+1];
+      for(let j=1;j<=token.length;j++){
+        next.push(Math.min(prev[j]+1,next[j-1]+1,prev[j-1]+(ch!==token[j-1])));
+      }
+      prev=next;
+    }
+    return prev.at(-1)<=limit;
+  };
+  const options=catalog.locations.filter(row=>[row.name,...row.aliases].some(close));
+  if(options.length===1&&known.has(options[0].name))return options[0].name;
+}
+
 // Bind each delivery quantity to its own commodity and corresponding pickup.
 // Refuse a partial draft if a visible objective cannot be resolved.
 export function objectiveDraft({objectives,details="",heading="",reward=""},catalog){
   const parts=objectives.replace(/\s+/g," ").split(/(?=\b(?:deliver|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
     .filter(line=>/^(deliver|collect|retrieve|pick\s*up|drop\s*off)\b/i.test(line));
-  const deliveries=[],collections=[];
+  const deliveries=[],collections=[],review=new Set();
   for(const [index,part] of parts.entries()){
     const isDelivery=/^(deliver|drop\s*off)/i.test(part);
     const match=readContract(part,catalog);
     const locations=isDelivery?match.dropoff:match.pickup;
+    if(!isDelivery&&!locations.length){
+      const fragment=part.match(/\bfrom\s+([^.\n]+)/i)?.[1];
+      if(!fragment)return null;
+      collections.push({index,fragment,commodity:match.commodities[0],amount:null});
+      if(match.commodities.length!==1||match.scu.length)return null;
+      continue;
+    }
     if(locations.length!==1||match.commodities.length>1)return null;
     const row={index,commodity:match.commodities[0],location:locations[0]};
     if(isDelivery){
@@ -59,6 +90,12 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
     }
   }
   if(!deliveries.length||!collections.length)return null;
+  const known=new Set(collections.map(c=>c.location).filter(Boolean));
+  for(const c of collections.filter(c=>c.fragment)){
+    c.location=repeatedPickup(c.fragment,known,catalog);
+    if(!c.location)return null;
+    review.add(c.location);
+  }
   const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes|or\s+smaller)\b/i)
     ||details.match(/container size of\s*(32|24|16|8|4|2|1)\s*SCU/i);
   const items=[],splits=[];
@@ -94,24 +131,24 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
   for(const item of items)if(item.pickupLocation===pickupLocation)item.pickupLocation="";
   const contractName=heading.replace(/\s+/g," ").trim();
   const amount=reward.match(/\bReward[^\n]*?\b(\d{1,3}(?:[.,]\d{3})+|\d{3,})\s*(?:a?UEC)?\s*$/im)?.[1]?.replace(/\D/g,"");
-  return {pickupLocation,items,splits,contractName:/\bHaul\b/i.test(contractName)?contractName:"",
+  return {pickupLocation,items,splits,review:[...review],contractName:/\bHaul\b/i.test(contractName)?contractName:"",
     rank:contractName.match(/^([A-Za-z ]+) Rank\b/i)?.[1]||"",
     issuer:reward.match(/Contracted By\s+([^\n]+)/i)?.[1]?.trim()||"",rewardAuec:amount||""};
 }
 
 // The contract board is centred. Read the selected offer separately from
 // the list, wallet, narrative and objective progress counters.
-async function scanBoard(img,engine,job){
+async function scanBoard(img,engine,job,catalog){
   const W=img.naturalWidth,H=img.naturalHeight;
   if(W<1000||H<600||W/H<1.45)return;
   const width=Math.min(W,H*16/9),left=(W-width)/2;
   const scale=Math.min(2.5,Math.max(1,3600/width));
-  const region=async(x,y,w,h,mode="6")=>{
+  const region=async(x,y,w,h,mode="6",retry=false)=>{
     if(capture!==job)return "";
     const c=document.createElement("canvas");
     c.width=Math.round(width*w*scale);c.height=Math.round(H*h*scale);
     const ctx=c.getContext("2d");
-    ctx.filter="grayscale(1) invert(1) contrast(180%)";
+    ctx.filter=retry?"grayscale(1) invert(1) brightness(140%) contrast(280%)":"grayscale(1) invert(1) contrast(180%)";
     ctx.drawImage(img,left+width*x,H*y,width*w,H*h,0,0,c.width,c.height);
     return (await engine.recognize(c,{tessedit_pageseg_mode:mode})).data.text.trim();
   };
@@ -120,7 +157,21 @@ async function scanBoard(img,engine,job){
   const details=await region(.35,.27,.25,.23);
   const reward=await region(.68,.16,.245,.09);
   const heading=await region(.35,.17,.30,.07,"7");
-  return {objectives,details,reward,heading};
+  const board={objectives,details,reward,heading};
+  const first=objectiveDraft(board,catalog);
+  if(!first||first.review.length){
+    const retry=await region(.64,.28,.28,.45,"6",true);
+    const counts=text=>["deliver","collect"].map(word=>(text.match(new RegExp("\\b"+word+"\\b","gi"))||[]).length);
+    const before=counts(objectives);
+    if(counts(retry).every((n,i)=>n===before[i])){
+      const second=objectiveDraft({...board,objectives:retry},catalog);
+      if(second&&(!first||second.review.length<first.review.length)
+        &&JSON.stringify(readContract(retry,catalog).scu)===JSON.stringify(readContract(objectives,catalog).scu)){
+        board.objectives=retry;
+      }
+    }
+  }
+  return board;
 }
 
 export function clearCapture() {
@@ -225,6 +276,11 @@ export function bindCapture(catalog, file, applyDraft) {
     if (!capture.text) return;
     if(capture.draft){
       const job=capture,draft=job.draft;
+      if(draft.review.length){
+        const note=document.createElement("strong");
+        note.textContent="Check inferred pickup · "+draft.review.join(", ");
+        suggestions.append(note);
+      }
       if(draft.splits.length&&!job.applied){
         status.textContent="Only totals are shown in-game. Enter SCU per pickup. The last amount is calculated.";
         renderSplits(suggestions,draft,()=>applyDraft(job,true));
@@ -300,7 +356,7 @@ export function bindCapture(catalog, file, applyDraft) {
       const engine = await (worker ??= startWorker());
       if (capture !== job) return;
       await img.decode();
-      const board=await scanBoard(img,engine,job).catch(()=>null);
+      const board=await scanBoard(img,engine,job,catalog).catch(()=>null);
       if(capture!==job)return;
       job.text=board?[board.heading,board.reward,board.objectives,board.details].join("\n"):
         (await engine.recognize(new Uint8Array(await blob.arrayBuffer()))).data.text.trim();
