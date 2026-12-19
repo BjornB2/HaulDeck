@@ -6,7 +6,7 @@ import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.j
 import {visit} from "./stop.js?v=60";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=73";
+import { capturePanel, bindCapture } from "./capture.js?v=74";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -52,22 +52,33 @@ document.addEventListener("paste", event => {
 
 function applyScan(job,explicit){
   if(state.screen.name!=="contract")return;
-  const draft=collectDraftFromForm();
-  const blank=draft.items.length===1&&!draft.items[0].id&&!draft.items[0].commodity&&!draft.items[0].dropoffLocation&&
-    !draft.items[0].pickupLocation&&draft.items[0].quantityScu==="1"&&draft.items[0].boxLimit===32;
-  if(!explicit&&(!blank||state.screen.contractId||draft.pickupLocation&&draft.pickupLocation!==getCurrentSession().startLocation&&draft.pickupLocation!==job.draft.pickupLocation))return;
-  const scan=job.draft;
-  if(blank)draft.items=[];
-  if(!draft.pickupLocation||blank)draft.pickupLocation=scan.pickupLocation;
-  for(const key of ["contractName","rank","issuer","rewardAuec"])if(!draft[key])draft[key]=scan[key];
-  for(const item of scan.items){
-    const pickup=item.pickupLocation||scan.pickupLocation;
-    draft.items.push({...emptyCargoDraft(),...item,pickupLocation:pickup===draft.pickupLocation?"":pickup});
+  if(job.applied)return;
+  const current=collectDraftFromForm();
+  const [line]=current.items;
+  const blank=current.items.length===1&&!line.id&&!line.commodity&&!line.dropoffLocation&&
+    !line.pickupLocation&&line.quantityScu==="1"&&line.boxLimit===32&&!line.assignedZoneId&&
+    !current.notes&&!current.contractName&&!current.rank&&!current.issuer&&!current.rewardAuec&&
+    (!current.pickupLocation||current.pickupLocation===getCurrentSession().startLocation||current.pickupLocation===job.draft.pickupLocation);
+  const unchanged=state.screen.scanSnapshot===JSON.stringify(current);
+  const editing=Boolean(state.screen.contractId);
+  if(editing||(!blank&&!unchanged)){
+    job.replacePrompt=editing?"Open as new contract":"Replace draft";
+    job.message=editing?"The saved contract will stay unchanged.":"Your draft has manual changes. Review the scan before replacing it.";
+    if(!explicit)return;
+    if(!confirm(editing?"Open a new contract from this scan? Unsaved edits will be lost.":"Replace all draft fields and cargo lines with this scan?"))return;
   }
+  const scan=job.draft;
+  const draft={
+    pickupLocation:scan.pickupLocation,contractName:scan.contractName,issuer:scan.issuer,
+    rank:scan.rank,rewardAuec:scan.rewardAuec,notes:"",
+    items:scan.items.map(item=>({...emptyCargoDraft(),...item})),
+  };
   job.applied=true;
   job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
-  state.screen={...state.screen,preset:draft};
+  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft};
   render();
+  // Compare rendered form values so numeric inputs and select defaults round-trip.
+  state.screen.scanSnapshot=JSON.stringify(collectDraftFromForm());
 }
 
 function receiveImage(image) {

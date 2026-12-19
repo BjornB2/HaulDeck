@@ -373,7 +373,7 @@ export function bindCapture(catalog, file, applyDraft) {
       }
       if(!job.applied){
         const apply=document.createElement("button");
-        apply.textContent="Apply "+draft.items.length+" cargo line"+(draft.items.length===1?"":"s");
+        apply.textContent=job.replacePrompt||("Apply "+draft.items.length+" cargo line"+(draft.items.length===1?"":"s"));
         apply.onclick=()=>applyDraft(job,true);
         suggestions.append(apply);
       }
