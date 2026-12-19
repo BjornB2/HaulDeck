@@ -19,8 +19,6 @@ Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to us
 - **Tools** exports a JSON backup or imports copies of runs. Each browser and desktop profile keeps separate data.
 - **Crew** shares a manifest with one peer on a trusted network. Open Crew in a run on both devices, exchange the private invite and answer, then approve proposed updates on the host. Leaving the run disconnects the session.
 
-![Ironclad example](docs/screenshots/ironclad.png)
-
 ### Contracts and game data
 
 - Paste an image with Ctrl+V or Cmd+V on the run dashboard or in a contract. Drag and drop and file selection also work. Crop around the contract for better results. Click a suggested value to fill a field. Cargo and destination suggestions target the last line. Verify everything before saving.
@@ -55,18 +53,6 @@ HaulDeck was built with AI assistance. The code, UI iterations, route planner lo
 - Collapses delivered contracts under completed contracts
 - Stores runs locally in the browser with IndexedDB
 - Runs as a static PWA with no build step
-
-## Earlier mobile screenshots
-
-Mobile screenshots from a sample hauling run:
-
-| Home | Deck and stop plan | Add contract |
-| --- | --- | --- |
-| ![Mobile home run list](docs/screenshots/mobile-home.png) | ![Mobile deck stop plan](docs/screenshots/mobile-deck-stop-plan.png) | ![Mobile add contract](docs/screenshots/mobile-add-contract.png) |
-
-| Loading actions | Unloading actions | Zone settings |
-| --- | --- | --- |
-| ![Mobile loading actions](docs/screenshots/mobile-loading-actions.png) | ![Mobile unloading actions](docs/screenshots/mobile-unloading-actions.png) | ![Mobile zone settings](docs/screenshots/mobile-zones.png) |
 
 ## How To Use
 
