@@ -2,16 +2,15 @@
 
 Download `HaulDeck-Link-Windows-x64.exe` from the [release page](https://github.com/BjornB2/HaulDeck/releases/latest). This standalone console program is unsigned. No administrator access is required.
 
-1. Start Star Citizen. Optional live data requires **Game Telemetry** in the game's Comms settings. Leave action triggers disabled. See the [RSI guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/).
-2. Start Link. Enter the game telemetry passphrase in the console only, or press Enter for screenshots alone. The console hides input. Link reads the local stream once per session and does not save the passphrase.
-3. Leave the local sender tab and console running. If the tab did not open, use the private localhost URL from the console on the game PC. Keep this URL secret.
-4. Copy the private display link and open it on a trusted browser on your local network. Paste the browser's answer code back into Link. Exchange both codes privately. Choose **Start sharing**.
-5. Open a cargo run on the receiver. Focus Star Citizen and press **Ctrl+Alt+F8**. Only use this when the game area is free of sensitive overlays. Use borderless mode if a capture appears black. Captures over 16 MiB are dropped.
-6. Press **Disconnect** or close the console to stop. Restart the helper to pair again or reauthenticate after a game restart.
+1. Start Link on the Windows game PC, before or after Star Citizen. Keep the console open. It displays the six-digit pairing code and each private IPv4 address with its adapter name.
+2. On the receiving device, open **Link** in HaulDeck 2.2 or on [GitHub Pages](https://bjornb2.github.io/HaulDeck/). Enter the game PC address for the shared Ethernet or Wi-Fi network and the six digits. Only the address is remembered. Allow local network access if prompted. If the browser blocks direct access, choose **Connect via local window**.
+3. Link checks for StarCitizen.exe every two seconds. It keeps the display connected through game restarts. For screenshots, no console input is needed. Open a cargo run, focus SC and press **Ctrl+Alt+F8**. Overlays can appear. Use borderless mode if a capture appears black. Images over 16 MiB are dropped.
+4. For optional live data, enable **Game Telemetry** in Comms, leave action triggers disabled and type the SC passphrase in the helper console only. Press Enter. Input stays hidden. This separate credential is held in memory while Link runs. Enter a replacement if SC rejects it. See the [RSI guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/).
+5. Disconnect from the display to get a new code. Close the console to stop the helper. Restart Link if your PC changes networks.
 
 ## Data flow
 
-The HTTP server binds a random loopback port. A random key is required to read its event stream. No inbound LAN HTTP access, cloud relay, clipboard monitoring, file uploads or game action calls are needed. The two browsers establish a WebRTC data channel without configured STUN/TURN servers. Use a trusted network allowing local peer connections. Isolation, firewall rules or browser policies may prevent a connection. The link fragment contains WebRTC negotiation data and belongs only to your paired browser.
+Use only a trusted LAN. Allow the executable on private networks in Windows Firewall. The helper accepts signaling on TCP 48261 at private IPv4 addresses from the same interface subnet. The WebRTC UDP peer must match that source IP. Virtual adapters may also have private addresses. No relay or external discovery service is configured. LAN signaling uses HTTP, so avoid shared or hostile networks. The PIN is sent on the WebRTC data channel before any telemetry or screenshots. Only one display connects at a time. Five wrong guesses rotate the code and pause pairing for ten seconds.
 
 The helper transmits a JPEG of the visible screen rectangle corresponding to the foreground StarCitizen.exe client area only on the hotkey. Overlays can appear. Optional telemetry includes ship, most specific location and tracked contract title, issuer, objective and progress. No full manifest is available. The [5.0 SDK](https://github.com/cig-oss/starcitizen-sdk) defines the wire fields read here. This independent fan tool has no affiliation with CIG.
 
@@ -25,4 +24,4 @@ GOOS=windows GOARCH=amd64 go vet ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o HaulDeck-Link-Windows-x64.exe .
 ```
 
-Third-party notices are embedded in the binary and accessible via the sender page. Tests cover synthetic protobuf frames and rejected HTTP access. Hardware hotkey capture, game builds, display scaling and cross-machine pairing require Windows and network testing.
+Third-party notices are embedded in the binary and accessible by running the helper with `--licenses`. Tests cover synthetic protobuf frames, simulated process restarts and subnet checks. Hardware hotkey capture, game builds, display scaling and cross-machine pairing require Windows and network testing.

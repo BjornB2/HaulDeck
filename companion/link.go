@@ -3,21 +3,19 @@ package main
 import (
 	"context"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/types/known/emptypb"
-	"net/http"
 	"sync/atomic"
 	"time"
-)
 
-//go:embed sender.html
-var sender []byte
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/types/known/emptypb"
+)
 
 //go:embed notices.txt
 var notices []byte
@@ -62,13 +60,13 @@ func telemetry(frame []byte) string {
 	data, _ := json.Marshal(map[string]any{"type": "telemetry", "ship": string(field(frame, 3, 2, 1)), "location": string(field(state, 6, 1, 2)), "title": string(field(c, 2)), "issuer": string(field(c, 3)), "objective": string(field(c, 4, 1)), "done": done, "total": total})
 	return string(data)
 }
-func monitor(pass string) error {
+func monitor(parent context.Context, pass string) error {
 	conn, err := grpc.NewClient("passthrough:///127.0.0.1:2942", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+pass)
+	ctx := metadata.AppendToOutgoingContext(parent, "authorization", "Bearer "+pass)
 	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream")
 	if err != nil {
 		return err
@@ -86,51 +84,66 @@ func monitor(pass string) error {
 		latest.Store(telemetry(msg.ProtoReflect().GetUnknown()))
 	}
 }
-func handler(host, key string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		if r.Host != host || r.Method != "GET" {
-			http.NotFound(w, r)
-			return
+
+// A process change invalidates both the current stream and its last frame.
+func watchGame(parent context.Context, pid func() uint32, passwords <-chan string, read func(context.Context, string) error, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	current := uint32(0)
+	pass := ""
+	var stop context.CancelFunc
+	var done chan error
+	var retry time.Time
+	fmt.Println("  Waiting for Star Citizen…")
+	for {
+		id := pid()
+		changed := id != current
+		if changed {
+			current = id
+			running.Store(id != 0)
+			if id == 0 {
+				fmt.Println("  Game closed. Waiting for Star Citizen…")
+			} else {
+				fmt.Println("  Star Citizen detected.")
+			}
+			if done != nil {
+				stop()
+				<-done
+				done = nil
+			}
+			latest.Store("")
+			retry = time.Time{}
 		}
-		switch r.URL.Path {
-		case "/":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(sender)
-		case "/licenses":
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Write(notices)
-		case "/events":
-			if r.Header.Get("Authorization") != "Bearer "+key || !listening.CompareAndSwap(false, true) {
-				http.Error(w, "Unavailable", 403)
-				return
+		if id != 0 && pass != "" && done == nil && time.Now().After(retry) {
+			ctx, cancel := context.WithCancel(parent)
+			stop = cancel
+			done = make(chan error, 1)
+			go func(ch chan error, secret string) { ch <- read(ctx, secret) }(done, pass)
+		}
+		select {
+		case <-parent.Done():
+			if done != nil {
+				stop()
+				<-done
 			}
-			defer listening.Store(false)
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			t := time.NewTicker(500 * time.Millisecond)
-			defer t.Stop()
-			for {
-				var value string
-				select {
-				case <-r.Context().Done():
-					return
-				case img := <-images:
-					value = `{"jpeg":"` + base64.StdEncoding.EncodeToString(img) + `"}`
-				case <-t.C:
-					value, _ = latest.Load().(string)
-					if value == "" {
-						value = "null"
-					}
-				}
-				if _, err := fmt.Fprintln(w, value); err != nil {
-					return
-				}
-				w.(http.Flusher).Flush()
+			return
+		case <-t.C:
+		case pass = <-passwords:
+			if done != nil {
+				stop()
+				<-done
+				done = nil
 			}
-		default:
-			http.NotFound(w, r)
+			retry = time.Time{}
+			fmt.Println("  Telemetry enabled. Enter a replacement passphrase here if needed.")
+		case err := <-done:
+			stop()
+			done = nil
+			retry = time.Now().Add(5 * time.Second)
+			if status.Code(err) == codes.Unauthenticated || status.Code(err) == codes.PermissionDenied {
+				fmt.Println("  SC rejected the passphrase. Enter it again. Screenshots remain available.")
+				pass = ""
+			}
 		}
 	}
 }

@@ -2,7 +2,7 @@
 
 Extract the entire download. On Windows run HaulDeck.exe, on macOS open HaulDeck.app, and on Linux run ./HaulDeck from the extracted directory. Linux requires Chromium sandbox support. These portable packages lack a publisher certificate and macOS notarization. Verify your download against the release checksums. If your system blocks the application, use the [web version](https://bjornb2.github.io/HaulDeck/).
 
-The desktop app bundles the same site, including its offline OCR engine. It serves only packaged files using the local hauldeck scheme. Each desktop installation keeps its own profile, separate from the website. Use backup export and import for transfers. To receive a pairing link, paste it into the in-app receiver. The app does not register a system protocol handler. For updates download a fresh package and replace the old application files.
+The desktop app bundles the same site, including its offline OCR engine. The local hauldeck scheme serves packaged files and forwards WebRTC offers to the chosen private IPv4 address on TCP 48261. Each desktop installation keeps its own profile, separate from the website. Use backup export and import for transfers. To pair, enter the game PC address and the six digits shown by Link. The manual option supports older senders. The app does not register a system protocol handler. For updates download a fresh package and replace the old application files.
 
 ## Rebuild
 

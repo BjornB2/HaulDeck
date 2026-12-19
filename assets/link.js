@@ -27,9 +27,16 @@ export function initLink({onImage,onTelemetry}) {
       <button class="secondary compact-button" data-close>Close</button>
     </div>
     <div data-pair>
-      <p>Run <a href="https://github.com/BjornB2/HaulDeck/releases/latest/download/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link for Windows x64</a> on the game PC. Only pair your own devices. Keep both codes private.</p>
+      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/latest/download/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
+      <form data-connect>
+        <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
+        <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
+        <button class="primary" data-join>Connect</button>
+        <button class="secondary" data-window type="button" hidden>Connect via local window</button>
+      </form>
+      <details data-legacy><summary>Older helper · manual pairing</summary>
       <label>01 · Private link from the sender<textarea rows="2" data-offer spellcheck="false" placeholder="Paste the link here"></textarea></label>
-      <button class="primary" data-start>Create answer</button>
+      <button class="primary" data-start>Create answer</button></details>
     </div>
     <div data-reply hidden>
       <label>02 · Paste this code into Link, then choose Start sharing<textarea rows="2" data-answer readonly spellcheck="false"></textarea></label>
@@ -41,10 +48,22 @@ export function initLink({onImage,onTelemetry}) {
   document.body.append(dialog);
   const el = key => dialog.querySelector("[data-"+key+"]");
   const show = message => {el("message").textContent=message};
-  let active;
+  let active,timeout,bridge;
+  try {el("ip").value=localStorage.getItem("link-ip")||""} catch {}
+  const release=()=>{
+    clearTimeout(timeout);
+    if(bridge){
+      window.removeEventListener("message",bridge.receive);
+      bridge.popup.close();
+      bridge=null;
+    }
+  };
   function end(message) {
     const peer=active;
     active=null;
+    release();
+    el("join").disabled=false;
+    el("pin").value="";
     peer?.close();
     el("pair").hidden=false;
     el("reply").hidden=el("stop").hidden=el("help").hidden=true;
@@ -53,7 +72,7 @@ export function initLink({onImage,onTelemetry}) {
     show(message);
     if(peer) onTelemetry(null);
   }
-  el("stop").onclick=()=>end("Disconnected. Use a fresh link to reconnect.");
+  el("stop").onclick=()=>end("Disconnected. Check Link for a fresh code.");
   el("close").onclick=()=>dialog.close();
   el("copy").onclick=async()=>{
     try {
@@ -64,29 +83,45 @@ export function initLink({onImage,onTelemetry}) {
       show("Copy the selected code with Ctrl+C or ⌘C.");
     }
   };
-  el("start").onclick=async()=>{
+  el("start").onclick=()=>connect(false);
+  el("connect").onsubmit=e=>{e.preventDefault();connect(true)};
+  el("window").onclick=()=>{if(el("connect").reportValidity())connect(true,true)};
+  async function connect(lan,useWindow=false){
     if(active) return;
     let peer;
+    const pin=el("pin").value;
     try {
-      const offer=decodeOffer(el("offer").value);
+      const ip=el("ip").value.trim();
+      const octets=ip.split(".");
+      if(lan && !(octets.length===4 && octets.every(n=>String(Number(n))===n&&Number.isInteger(+n)&&+n>=0&&+n<=255) &&
+        (octets[0]==="10"||ip.startsWith("192.168.")||(octets[0]==="172"&&+octets[1]>=16&&+octets[1]<=31))))
+        return show("Enter the private IPv4 address shown by Link.");
+      const address="http://"+ip+":48261";
+      const offer=lan?null:decodeOffer(el("offer").value);
       peer=active=new RTCPeerConnection({iceServers:[]});
       el("start").disabled=true;
       el("stop").hidden=false;
-      show("Creating a private answer…");
+      el("join").disabled=true;
+      show(lan?"Connecting to "+ip+"…":"Creating a private answer…");
+      timeout=setTimeout(()=>{if(active===peer)end("Connection timed out. Check the address and Windows firewall.")},25000);
       peer.onconnectionstatechange=()=>{
         if (peer===active && ["disconnected","failed","closed"].includes(peer.connectionState))
-          end("Connection lost. Check the local network and create a fresh link.");
+          end("Connection lost. Check the local network and reconnect.");
       };
       let receiving=false;
-      peer.ondatachannel=event=>{
-        const channel=event.channel;
+      const bindChannel=channel=>{
         if(peer!==active || channel.label!=="hauldeck" || receiving) return channel.close();
         receiving=true;
         channel.binaryType="arraybuffer";
         el("reply").hidden=true;
-        el("help").hidden=false;
+        el("help").hidden=lan;
         el("answer").value="";
-        show("Connected · Waiting for data");
+        if(lan){
+          channel.onopen=()=>{if(peer===active){channel.send(pin);show("Checking code…")}};
+        }else{
+          release();
+          show("Connected · Waiting for data");
+        }
         let chunks=[], left=0, count=0;
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
         channel.onmessage=({data})=>{
@@ -95,6 +130,18 @@ export function initLink({onImage,onTelemetry}) {
             if(typeof data==="string") {
               if(data.length>65536 || left) throw Error();
               const frame=JSON.parse(data);
+              if(frame.type==="denied")return end("Incorrect code. Check the six digits on your game PC.");
+              if(lan && (frame.type==="game"||frame.type==="telemetry")){
+                release();
+                el("pair").hidden=true;
+                el("help").hidden=false;
+                el("pin").value="";
+                try{localStorage.setItem("link-ip",ip)}catch{}
+              }
+              if(frame.type==="game"){
+                onTelemetry(null);
+                return show(frame.running?"Connected · Star Citizen detected · Screenshots ready":"Connected · Waiting for Star Citizen");
+              }
               if(frame.type==="telemetry") {
                 if(!["ship","location","title","issuer","objective"].every(key=>typeof frame[key]==="string") ||
                    ![frame.done,frame.total].every(Number.isSafeInteger)) throw Error();
@@ -111,10 +158,44 @@ export function initLink({onImage,onTelemetry}) {
                 chunks=[];
               }
             }
-            show("Connected · "+count+" captures received");
+            show("Connected · "+count+" captures received"+(left?" · Receiving…":""));
           } catch {end("Could not read the sender data. Check both versions.")}
         };
       };
+      if(lan){
+        const channel=peer.createDataChannel("hauldeck");
+        bindChannel(channel);
+        const description=await peer.createOffer();
+        await peer.setLocalDescription(description);
+        const apply=async answer=>{
+          if(peer!==active)return;
+          if(answer?.type!=="answer")return end("Link is busy or unavailable. Check the game PC.");
+          await peer.setRemoteDescription(answer);
+        };
+        if(useWindow){
+          const receive=e=>{
+            if(!bridge||e.source!==bridge.popup||e.origin!==address)return;
+            if(e.data?.type==="ready")bridge.popup.postMessage({type:description.type,sdp:description.sdp},address);
+            else {window.removeEventListener("message",receive);popup.close();bridge=null;apply(e.data).catch(()=>end("Cannot read Link response."))}
+          };
+          const popup=window.open(address+"/pair","_blank","popup,width=380,height=180");
+          if(!popup)return end("Allow the local pairing window and try again.");
+          bridge={popup,receive};
+          window.addEventListener("message",receive);
+
+          return;
+        }
+        const desktop=location.protocol==="hauldeck:";
+        const response=await fetch(desktop?"/link/"+ip:address+"/offer",{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:description.type,sdp:description.sdp}),
+          credentials:"omit",redirect:"error",signal:AbortSignal.timeout(15000)
+        });
+        if(peer!==active)return;
+        if(!response.ok)return end(response.status===409?"Link is busy. Disconnect the other display or try again shortly.":"Check the address and game PC.");
+        await apply(await response.json());
+        return;
+      }
+      peer.ondatachannel=e=>bindChannel(e.channel);
       await peer.setRemoteDescription(offer);
       await peer.setLocalDescription(await peer.createAnswer());
       if(peer.iceGatheringState!=="complete") await new Promise(resolve=>{
@@ -122,19 +203,28 @@ export function initLink({onImage,onTelemetry}) {
         setTimeout(resolve,5000);
       });
       if(peer!==active) return;
+      clearTimeout(timeout);
       el("answer").value=encodeAnswer(peer.localDescription);
       el("offer").value="";
       el("pair").hidden=true;
       el("reply").hidden=false;
       show("Waiting for the game PC…");
     } catch {
-      if(!peer || peer===active) end("Could not pair. Paste a complete sender link and use a WebRTC-capable browser.");
+      if(peer&&peer!==active)return;
+      if(lan){
+        el("window").hidden=location.protocol==="hauldeck:";
+        end("Could not reach Link. Check the LAN address and firewall."+(el("window").hidden?"":" Allow local network access or try the local window."));
+        if(!el("window").hidden)el("pin").value=pin;
+        return;
+      }
+      end("Could not pair. Paste a complete sender link and use a WebRTC-capable browser.");
     }
   };
   function receiveFragment() {
     if(!location.hash.startsWith("#offer=")) return;
     const value=location.hash;
     history.replaceState(null,"",location.pathname+location.search);
+    el("legacy").open=true;
     if(!active) el("offer").value=value;
     openLink();
   }

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"google.golang.org/protobuf/encoding/protowire"
+	"net"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func wrap(data []byte, fields ...protowire.Number) []byte {
@@ -30,12 +34,62 @@ func TestTelemetry(t *testing.T) {
 	}
 }
 func TestDeny(t *testing.T) {
-	for _, host := range []string{"127.0.0.1:1234", "unexpected.test"} {
+	local := &net.IPNet{IP: net.ParseIP("192.168.10.3"), Mask: net.CIDRMask(24, 32)}
+	for _, test := range []struct {
+		host, remote string
+		want         int
+	}{
+		{"192.168.10.3:48261", "192.168.10.9:5000", 200},
+		{"192.168.10.3:48261", "192.168.11.9:5000", 404},
+		{"192.168.10.3:48261", "8.8.8.8:5000", 404},
+		{"unexpected.test", "192.168.10.9:5000", 404},
+	} {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "http://"+host+"/events", nil)
-		handler("127.0.0.1:1234", "secret")(w, r)
-		if w.Code < 400 {
-			t.Fatal(w.Code)
+		r := httptest.NewRequest("GET", "http://"+test.host+"/pair", nil)
+		r.RemoteAddr = test.remote
+		new(pairing).handler(local)(w, r)
+		if w.Code != test.want {
+			t.Fatal(w.Code, test)
 		}
 	}
+}
+
+func TestGameLifecycle(t *testing.T) {
+	var pid atomic.Uint32
+	passwords := make(chan string)
+	events := make(chan string, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go watchGame(ctx, pid.Load, passwords, func(ctx context.Context, pass string) error {
+		events <- pass
+		<-ctx.Done()
+		events <- "stop"
+		return ctx.Err()
+	}, 5*time.Millisecond)
+	wait := func(want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("got %s, expected %s", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for", want)
+		}
+	}
+	passwords <- "demo"
+	if running.Load() {
+		t.Fatal("running before launch")
+	}
+	pid.Store(1)
+	wait("demo")
+	pid.Store(0)
+	wait("stop")
+	pid.Store(2)
+	wait("demo")
+	pid.Store(3)
+	wait("stop")
+	wait("demo")
+	cancel()
+	wait("stop")
 }

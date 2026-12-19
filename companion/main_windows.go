@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
+	"context"
 	"fmt"
 	"github.com/kbinani/screenshot"
 	"github.com/lxn/win"
@@ -13,7 +13,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
+	"unsafe"
+
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -67,32 +68,78 @@ func capture() {
 		fmt.Println("Receiver busy. Try again.")
 	}
 }
+func gamePID() uint32 {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), "StarCitizen.exe") {
+			return e.ProcessID
+		}
+	}
+	return 0
+}
+
 func main() {
 	runtime.LockOSThread()
+	if len(os.Args) > 1 && os.Args[1] == "--licenses" {
+		os.Stdout.Write(notices)
+		return
+	}
 	u := windows.NewLazySystemDLL("user32.dll")
 	u.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3))
-	fmt.Println("HaulDeck Link  |  Ctrl+Alt+F8 captures the active Star Citizen client area, including visible overlays.")
-	fmt.Println("Start SC first. Optional Game Telemetry passphrase (hidden). Press Enter for screenshots only.")
-	password, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if err == nil && len(password) > 0 {
-		go func() {
-			if monitor(string(password)) != nil {
-				fmt.Println("Telemetry stopped. Check game settings and restart Link. Screenshots remain available.")
+	var p pairing
+	interfaces, _ := net.Interfaces()
+	var servers []*http.Server
+	var listeners []net.Listener
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			local, ok := addr.(*net.IPNet)
+			if !ok || !onLAN(local, local.IP) {
+				continue
 			}
-		}()
+			l, err := net.Listen("tcp4", net.JoinHostPort(local.IP.String(), port))
+			if err != nil {
+				fmt.Println(err)
+				continue
+			}
+			p.addresses = append(p.addresses, local.IP.String()+"  ("+iface.Name+")")
+			listeners = append(listeners, l)
+			servers = append(servers, &http.Server{Handler: p.handler(local), ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192})
+		}
 	}
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		log.Fatal(err)
+	if len(listeners) == 0 {
+		log.Fatal("No private IPv4 address available. Connect to your LAN and check port " + port + ".")
 	}
-	key := rand.Text()
-	server := &http.Server{Handler: handler(l.Addr().String(), key), ReadHeaderTimeout: 5 * time.Second}
-	go server.Serve(l)
-	url := "http://" + l.Addr().String() + "/#" + key
-	fmt.Println("Keep this window open. Close it to stop. Local sender URL (private):", url)
-	sys, _ := windows.GetSystemDirectory()
-	exec.Command(filepath.Join(sys, "rundll32.exe"), "url.dll,FileProtocolHandler", url).Start()
+	p.renew()
+	for i, l := range listeners {
+		go servers[i].Serve(l)
+	}
+	fmt.Println("  Ctrl+Alt+F8 captures the foreground SC window, including overlays.")
+	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
+	fmt.Println("  No input needed for screenshots. Close this window to stop.")
+	passwords := make(chan string)
+	go func() {
+		for {
+			password, err := term.ReadPassword(int(os.Stdin.Fd()))
+			if err != nil {
+				return
+			}
+			if len(password) > 0 {
+				passwords <- string(password)
+				clear(password)
+			}
+		}
+	}()
+	go watchGame(context.Background(), gamePID, passwords, monitor, 2*time.Second)
 	ok, _, _ := u.NewProc("RegisterHotKey").Call(0, 1, 0x4003, 0x77)
 	if ok == 0 {
 		fmt.Println("Hotkey unavailable. Close conflicting apps and restart Link.")

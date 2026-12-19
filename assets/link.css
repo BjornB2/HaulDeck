@@ -5,3 +5,10 @@
 #link-panel textarea { width:100%; margin:.35rem 0 .85rem; resize:vertical; font:13px/1.5 monospace; overflow-wrap:anywhere; }
 #link-panel [data-reply] { margin-top:1.1rem; }
 #link-panel kbd { color:#ffbf65; white-space:nowrap; }
+#link-panel form {display:grid;grid-template-columns:1.35fr 1fr;gap:.8rem;margin-bottom:.75rem}
+#link-panel form input {width:100%;min-width:0;font:1rem monospace}
+#link-panel form label {min-width:0}
+#link-panel [data-pin] {letter-spacing:.18em}
+#link-panel form button {grid-column:1/-1}
+#link-panel [hidden] {display:none}
+#link-panel summary {font-size:.86rem}

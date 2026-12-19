@@ -1,7 +1,7 @@
 const {app, BrowserWindow, protocol, session, net, shell} = require("electron");
 const {pathToFileURL} = require("node:url");
 const {join} = require("node:path");
-const {resolveAsset} = require("./origin.cjs");
+const {resolveAsset,linkEndpoint} = require("./origin.cjs");
 
 protocol.registerSchemesAsPrivileged([{
   scheme: "hauldeck",
@@ -33,6 +33,21 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(permission === "clipboard-sanitized-write"));
   session.defaultSession.setPermissionCheckHandler((_contents,permission) => permission === "clipboard-sanitized-write");
   protocol.handle("hauldeck", async request => {
+    if(request.method==="POST"){
+      const endpoint=linkEndpoint(request.url);
+      if(!endpoint)return new Response(null,{status:403});
+      const body=await request.text();
+      if(body.length>65536)return new Response(null,{status:400});
+      try{
+        if(JSON.parse(body).type!=="offer")return new Response(null,{status:400});
+        const reply=await fetch(endpoint,{method:"POST",body,headers:{"Content-Type":"application/json"},
+          redirect:"error",signal:AbortSignal.timeout(10000)});
+        if(!reply.ok)return new Response(null,{status:reply.status});
+        const answer=await reply.json();
+        if(answer.type!=="answer"||typeof answer.sdp!=="string"||answer.sdp.length>65536)throw Error();
+        return Response.json({type:"answer",sdp:answer.sdp});
+      }catch{return new Response(null,{status:502})}
+    }
     const path = resolveAsset(join(__dirname,"site"),request.url);
     if(!path) return new Response(null,{status:404});
     const response=await net.fetch(pathToFileURL(path).href);
