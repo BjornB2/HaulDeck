@@ -90,7 +90,7 @@ test("More than four simultaneous destinations and largest crate preference",()=
   assert.equal(p.boxes.filter(b=>b.id==="line0").every(b=>b.size<=4),true);
 });
 
-import {draw} from "../assets/map.js";
+import {draw,entryRotation} from "../assets/map.js";
 test("Loading arrow follows the selected ramp and rotates with the grid",()=>{
   function view(ship,reverse,mode,rot) {
     const s={...run(ship,[32]),reverse};
@@ -132,4 +132,13 @@ test("Ironclad example collects at two stops and completes all three deliveries"
   assert.equal(now.match(/<circle /g).length,2);
   assert.doesNotMatch(now,/· later<\/title>/);
   assert.match(all,/· later<\/title>/);
+});
+
+test("Both Hercules ramps face into the hold from the lower right",()=>{
+  for(const reverse of [false,true]){
+    const s={...run("Crusader C2 Hercules",[64]),reverse};
+    const svg=draw(plan(s),s,"3D",-1,entryRotation(s));
+    const angle=Number(svg.match(/rotate\(([-.\d]+)\)/)[1]);
+    assert.ok(angle < -90 && angle > -180);
+  }
 });

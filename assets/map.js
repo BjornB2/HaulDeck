@@ -159,6 +159,7 @@ export function mapPanel(s,stops) {
     <div class="hold-columns"><div class="hold-canvas">
       <div class="map-tools"><button data-mode="3D">3D</button><button data-mode="Deck">Top</button>
       ${p.items.some(i=>i.later)?'<button data-now aria-pressed="false">Hide later pickups</button>':""}
+      ${["Front","Rear","Side"].includes(p.entry)?'<button data-entry-view>From ramp</button>':""}
       <button data-turn aria-label="Rotate 3D view">↻</button>
       <select aria-label="Visible height" data-layer><option value="-1">All layers</option>${Array.from({length:Math.max(...p.bays.map(b=>b.h))},(_,i)=>`<option value="${i}">Layer ${i+1}</option>`).join("")}</select>
       ${s.ship.includes("Hercules")?`<button data-flip>Use ${s.reverse?"rear":"front"} ramp</button>`:""}</div>
@@ -169,10 +170,15 @@ export function mapPanel(s,stops) {
     <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?"The teal arrow points into the hold. ":""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
   </section>`;
 }
-let mode="3D", layer=-1, rotation=1;
+export const entryRotation = s => s.reverse ? 3 : 1;
+let mode="3D", layer=-1, rotation=1, lastView;
 export function bindMap(s,stops) {
   const panel=document.querySelector(".hold");
   if(!panel)return;
+  const key=JSON.stringify([s.id,s.ship,!!s.reverse]);
+  if(key!==lastView){
+    lastView=key;rotation=entryRotation(s);mode="3D";layer=-1;
+  }
   const plan=planHold(s,stops);
   const view=panel.querySelector(".map-view");
   const select=panel.querySelector("[data-layer]");
@@ -192,6 +198,9 @@ export function bindMap(s,stops) {
   }
   select.onchange=()=>{layer=Number(select.value);paint()};
   panel.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;paint()});
+  panel.querySelector("[data-entry-view]")?.addEventListener("click",()=>{
+    rotation=entryRotation(s);mode="3D";layer=-1;select.value="-1";paint();
+  });
   panel.querySelector("[data-turn]").onclick=()=>{rotation=(rotation+1)%4;mode="3D";paint()};
   panel.querySelectorAll("[data-mark]").forEach(el=>{
     const light=on=>view.querySelectorAll("[data-stack]").forEach(g=>g.classList.toggle("dim",on&&g.dataset.stack!==el.dataset.mark));
