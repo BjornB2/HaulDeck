@@ -25,6 +25,43 @@ function position(bays) {
 function coords(b,box) {
   return `${b.label} · X${box.x+1} Y${box.y+1} Z${box.z+1}`;
 }
+// A destination can occupy several separate footprints in the same bay.
+// Walk edge neighbours only, so a gap or corner contact keeps both badges.
+function stackBadges(boxes,bays) {
+  const footprints=new Map(), badges=[];
+  for(const box of boxes){
+    if(box.context)continue;
+    const bay=bays[box.bay];
+    const key=box.bay+":"+box.name;
+    if(!footprints.has(key))footprints.set(key,{bay,name:box.name,cells:new Map()});
+    const {cells}=footprints.get(key);
+    for(let x=box.x;x<box.x+box.w;x++)for(let y=box.y;y<box.y+box.d;y++){
+      const index=y*(bay.w+1)+x;
+      cells.set(index,Math.max(cells.get(index)||0,box.z+box.h));
+    }
+  }
+  for(const {bay,name,cells} of footprints.values()){
+    const stride=bay.w+1;
+    while(cells.size){
+      const queue=[cells.keys().next().value];
+      let z=0,top=[];
+      for(const index of queue){
+        const height=cells.get(index);
+        if(!cells.delete(index))continue;
+        if(height>z){z=height;top=[]}
+        if(height===z)top.push([index%stride,Math.floor(index/stride)]);
+        for(const next of [index-1,index+1,index-stride,index+stride])if(cells.has(next))queue.push(next);
+      }
+      const mean=axis=>top.reduce((sum,c)=>sum+c[axis],0)/top.length;
+      let x=mean(0),y=mean(1);
+      const distance=([u,v])=>(u-x)**2+(v-y)**2;
+      if(!top.some(c=>distance(c)<=.5))[x,y]=top.reduce((a,b)=>distance(a)<distance(b)?a:b);
+      badges.push({name,x:bay.left+x+.5,y:bay.top+y+.5,z});
+    }
+  }
+  return badges;
+}
+
 export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   position(plan.bays);
   const iso=mode==="3D";
@@ -59,12 +96,12 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   };
   const boxes=plan.boxes.filter(box=>layer<0 || (box.z<=layer && box.z+box.h>layer))
     .sort((a,b)=>a.z-b.z || depth(a)-depth(b));
-  const badges=new Map();
+  const visible=boxes.filter(box=>!currentOnly||box.phase!=="later");
   function shade(color,factor){
     const rgb=color.slice(1).match(/../g).map(value=>Math.round(parseInt(value,16)*factor));
     return "rgb("+rgb.join(",")+")";
   }
-  const shapes=boxes.filter(box=>!currentOnly||box.phase!=="later").map(box=>{
+  const shapes=visible.map(box=>{
     const b=plan.bays[box.bay],zone=s.zones.find(z=>z.destination===box.name);
     const factor=box.context ? .65 : box.phase==="later" ? .45 : box.phase==="loaded" ? .78 : 1;
     const color=shade(box.context?"#617989":zone.color,factor), x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
@@ -76,18 +113,13 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
       if(Number(top[i].split(",")[0])>Number(top[j].split(",")[0]))
         sides+=poly([bottom[i],bottom[j],top[j],top[i]],shade(box.context?"#617989":zone.color,factor*(i%2 ? .54 : .73)));
     }
-    const key=box.bay+":"+zone.sortOrder;
-    const center=point(x+w/2,y+d/2,z).split(",").map(Number);
-    const previous=badges.get(key);
-    if(!box.context && (!previous || z>previous.z))badges.set(key,{zone,z,centers:[center]});
-    else if(!box.context && z===previous.z)previous.centers.push(center);
     const rim=box.context?"#142638":box.phase==="loaded"?"#b6f9ee":"#081626";
-    return `<g data-stack="${zone.sortOrder}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color,1,rim)}</g>`;
+    return `<g data-stack="${zone.sortOrder}" data-line="${esc(box.id)}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color,1,rim)}</g>`;
   }).join("");
   const radius=Math.max(9,Math.max(maxX-minX,maxY-minY)*.021);
-  const numbers=Array.from(badges.values(),({zone,centers})=>{
-    const avg=axis=>centers.reduce((sum,c)=>sum+c[axis],0)/centers.length;
-    return `<g data-stack="${zone.sortOrder}" pointer-events="none" transform="translate(${avg(0)} ${avg(1)})">
+  const numbers=stackBadges(visible,plan.bays).map(({name,x,y,z})=>{
+    const zone=s.zones.find(zone=>zone.destination===name);
+    return `<g data-stack="${zone.sortOrder}" pointer-events="none" transform="translate(${point(x,y,z)})">
       <circle r="${radius}" fill="#071521" stroke="${zone.color}" stroke-width="2"/>
       <text fill="white" text-anchor="middle" dy=".35em" font-size="${radius*1.25}" font-weight="700">${zone.sortOrder+1}</text></g>`;
   }).join("");
@@ -103,20 +135,21 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     const size=Math.max(26,Math.max(maxX-minX,maxY-minY)*.095);
     const [u,baseY]=point(x,edge-sign*(s.reverse ? 0.45 : 1.35)).split(",").map(Number);
     const [a,b]=point(x,edge+sign).split(",").map(Number);
-    const angle=Math.atan2(b-baseY,a-u)*180/Math.PI;
+    const outgoing=plan.work?.phase==="unload";
+    const angle=Math.atan2(b-baseY,a-u)*180/Math.PI+(outgoing?180:0);
     const height=iso && b>baseY ? Math.max(...row.map(bay=>bay.h)) : 0;
     const v=baseY-height*19;
     minX=Math.min(minX,u-size);maxX=Math.max(maxX,u+size);
     minY=Math.min(minY,v-size);maxY=Math.max(maxY,v+size);
-    marker=`<g transform="translate(${u} ${v}) rotate(${angle}) scale(${size/40})" pointer-events="none">
-      <title>${entry} cargo entry</title>
-      <path d="M0 0 L-18 -12 V-5 H-40 V5 H-18 V12 Z" fill="#54ebd4" stroke="#04111c" stroke-width="2" stroke-linejoin="round"/>
+    marker=`<g transform="translate(${u} ${v}) rotate(${angle}) scale(${size/40})${outgoing?" translate(40 0)":""}" pointer-events="none">
+      <title>${entry} · ${outgoing?"Unload out of the hold":"Load into the hold"}</title>
+      <path d="M0 0 L-18 -12 V-5 H-40 V5 H-18 V12 Z" fill="${outgoing?"#ffb65c":"#54ebd4"}" stroke="#04111c" stroke-width="2" stroke-linejoin="round"/>
     </g>`;
   }
   return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view, ${entry} access">${base}${shapes}${numbers}${marker}</svg>`;
 }
 
-function manifest(s,p) {
+function manifest(s,p,actions) {
   const list=[];
   const origins = new Map(s.contracts.flatMap(c=>c.items.map(i=>[i.id,i.pickupLocation||c.pickupLocation])));
   const work=p.work;
@@ -138,18 +171,19 @@ function manifest(s,p) {
       const bays=[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ");
       const title=work?esc(i.commodity):esc(i.name);
       const subtitle=work&&!unloading?"Deliver to "+esc(i.name):"From "+esc(origins.get(i.id));
-      list.push(`<details data-mark="${zone.sortOrder}" style="--cargo:${zone.color}"><summary>
+      list.push(`${actions?'<div class="task-line">':""}<details data-mark="${zone.sortOrder}" data-line="${esc(i.id)}" style="--cargo:${zone.color}"><summary>
         <b>${zone.sortOrder+1}</b><span>${title}<small>${subtitle}</small><small>${work?"Stack "+(zone.sortOrder+1):esc(i.commodity)} · Bay ${bays||"unplaced"}</small></span>
         <em>${work?amount+" SCU":amount+" SCU · Unload "+(Number.isFinite(i.order)?"at stop "+i.order:"pending")}</em></summary>
         <p>${summary || "No available space"} ${summary?"SCU":""}</p>
-        ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>`);
+        ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>
+        ${actions?actions.button(i,amount)+"</div>":""}`);
     }
   }
   if(work&&!list.length)return "<p>No crates to place in this step.</p>";
   return list.join("") || "<p>Add a contract to generate destination stacks.</p>";
 }
 
-export function mapPanel(s,stops,location="") {
+export function mapPanel(s,stops,location="",actions=null) {
   if(!s.ship)return "";
   const work=location?visit(s,stops,location):null;
   const p=work?localPlan(s,stops,work):planHold(s,stops);
@@ -177,8 +211,8 @@ export function mapPanel(s,stops,location="") {
       <div class="map-view"></div>
       <p class="map-key">${work?"Colour · "+(work.unloadScu?"unload":"load")+" here &nbsp; / &nbsp; Grey · leave aboard":"Bright · load now &nbsp; / &nbsp; Muted · later &nbsp; / &nbsp; Light rim · aboard"} &nbsp; / &nbsp; Amber floor · difficult reach</p>
       <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
-    </div><div class="manifest">${manifest(s,p)}</div></div>
-    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?"The teal arrow points into the hold. ":""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
+    </div><div class="manifest">${manifest(s,p,actions)}${actions?.extras||""}</div></div>
+    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?(work?.phase==="unload"?"Orange arrow · unload out of the hold. ":"Teal arrow · load into the hold. "):""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
   </section>`;
 }
 export const entryRotation = s => s.reverse ? 3 : 1;
@@ -214,8 +248,13 @@ export function bindMap(s,stops,location="") {
   });
   panel.querySelector("[data-turn]").onclick=()=>{rotation=(rotation+1)%4;mode="3D";paint()};
   panel.querySelectorAll("[data-mark]").forEach(el=>{
-    const light=on=>view.querySelectorAll("[data-stack]").forEach(g=>g.classList.toggle("dim",on&&g.dataset.stack!==el.dataset.mark));
-    el.onmouseenter=()=>light(true);el.onmouseleave=()=>light(false);
+    const row=el.closest(".task-line")||el;
+    const light=on=>view.querySelectorAll("[data-stack]").forEach(g=>{
+      const match=g.dataset.line ? g.dataset.line===el.dataset.line : g.dataset.stack===el.dataset.mark;
+      g.classList.toggle("dim",on&&!match);
+    });
+    row.onpointermove=()=>light(true);
+    row.onmouseleave=()=>light(false);
     el.ontoggle=()=>light(el.open);
   });
   paint();

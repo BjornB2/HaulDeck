@@ -45,8 +45,6 @@
 #telemetry:empty{display:none}
 #telemetry{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;overflow-wrap:anywhere;color:#b7d3e2;border-left:2px solid #54ebd4;padding:.65rem;margin-bottom:1rem}
 #telemetry strong{color:#54ebd4}
-body.cockpit .screen-dashboard>:not(.flight-grid,.hold,.flight-status),body.cockpit .flight-grid .form-card,body.cockpit .flight-grid .destination-row:not(:first-child){display:none}
-body.cockpit .flight-grid{display:block}
 @media(min-width:1000px){.screen-load{width:min(1440px,96%)}.flight-grid .form-card{gap:.65rem}.flight-grid .destinations-card{max-height:80vh}}
 @media(max-width:760px){.hold-columns{grid-template-columns:minmax(0,1fr)}.hold-canvas{padding:.5rem}.map-tools{gap:.25rem}.map-tools button{padding-inline:.6rem}.hold{padding:.8rem}.topbar{flex-wrap:wrap}.manifest{max-height:none}.deck-tools{justify-content:flex-end}.hold h2{font-size:1.1rem}.map-view svg{height:330px}.topbar .deck-tools{flex-basis:auto}.topbar .deck-tools button{font-size:.75rem;padding:.4rem .55rem}.flight-grid{grid-template-columns:minmax(0,1fr)}}
 
@@ -64,3 +62,40 @@ body.cockpit .flight-grid{display:block}
 .visit-steps { display: flex; flex-wrap: wrap; gap: .65rem; margin-block: 1rem; }
 .visit-steps span { padding: .8rem 1rem; border: 1px solid #294455; border-radius: .6rem; color: #a4bdcc; font-weight: 650; }
 .visit-steps [aria-current="step"] { color: #82f2df; border-color: #31c5b0; background: #103339; }
+
+.screen-load { --action: #54ebd4; }
+.screen-load:has([data-phase="unload"]) { --action: #ffb65c; }
+.screen-load .visit-steps [aria-current="step"] {
+  color: var(--action); border-color: currentColor;
+  background: color-mix(in srgb,var(--action) 10%,#091522);
+}
+.screen-load .manifest > .eyebrow { color: var(--action); }
+.task-line {
+  display: grid; grid-template-columns: minmax(0,1fr) auto;
+  align-items: center; gap: .6rem; padding: .6rem 0;
+  border-bottom: 1px solid #284353;
+}
+.task-line > details { border: 0; background: transparent; padding: .25rem; }
+.task-line summary { flex-wrap: wrap; gap: .45rem; }
+.task-line summary span { flex: 1 1 8rem; }
+.task-line:has(details[open]) { align-items: start; }
+.task-line .task-check { background: var(--action); color: #041722; font-size: .85rem; padding: .6rem .75rem; min-height: 40px; }
+.task-line .task-check:hover { filter: brightness(1.13); }
+.screen-load .manifest > :is(button,details) { margin-top: .75rem; }
+.screen-load .cargo-elevator-popup { position: relative; top: auto; margin-block: .6rem; }
+@media (min-width: 761px) {
+  main.screen-load { width: min(1540px,98%); padding-block: .75rem; }
+  .screen-load .mode-header { margin: 0; gap: .65rem; flex-wrap: wrap; }
+  .screen-load .mode-header h2 { font-size: 1.4rem; }
+  .screen-load .visit-steps { margin: 0; }
+  .screen-load .visit-steps span { padding: .6rem .75rem; }
+  .screen-load .hold { gap: .5rem; padding: .85rem; margin-block: .75rem 0; }
+  .screen-load .hold .card-header h2 { font-size: 1.08rem; margin: 0; }
+  .screen-load .hold .card-header .eyebrow { display: none; }
+  .screen-load .hold-columns { grid-template-columns: minmax(0,1.45fr) minmax(355px,1fr); }
+  .screen-load .hold-canvas { padding: .55rem; }
+  .screen-load .map-view svg { height: clamp(180px,calc(100dvh - 420px),680px); margin-block: .25rem; }
+  .screen-load .manifest { max-height: max(300px,calc(100dvh - 300px)); }
+  .screen-load .map-key { margin: 0; }
+  .screen-load .manifest > .eyebrow { margin: .45rem 0; }
+}

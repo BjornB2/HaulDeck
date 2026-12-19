@@ -167,3 +167,45 @@ test("A full Cutter unloads before reusing the same cells at a transfer",()=>{
   assert.deepEqual(cells(frames[1]),cells(frames[2]));
   assert.deepEqual(s,original);
 });
+
+test("Ramp arrow reverses in place for unloading in either view",()=>{
+  for(const reverse of [false,true]){
+    const s={...run("Crusader C2 Hercules",[64]),reverse};
+    const p=plan(s);
+    for(const mode of ["Deck","3D"])for(let rot=0;rot<4;rot++){
+      const arrow=phase=>draw({...p,work:{phase}},s,mode,-1,rot).match(/translate\(([^)]+)\) rotate\(([^)]+)\)/);
+      const load=arrow("load"), unload=arrow("unload");
+      assert.equal(load[1],unload[1]);
+      assert.ok(Math.abs(unload[2]-load[2]-180)<1e-8);
+    }
+  }
+});
+
+test("Oversize line uses only the planned amount per Cutter trip",()=>{
+  const s=run("Drake Cutter",[10]);
+  const route=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  const amounts=timeline(route).map(step=>{
+    const f=previewStep(s,route,step);
+    const work=visit(f.s,f.stops,step.location);
+    return work.loadScu-work.unloadScu;
+  });
+  assert.deepEqual(amounts,[4,-4,4,-4,2,-2]);
+});
+
+test("Both Orison piles carry stack 2 at the Ironclad delivery",()=>{
+  const base=run("Drake Ironclad",[]);
+  base.contracts=exampleContracts.map((c,k)=>({...c,items:c.items.map((item,j)=>({
+    ...item,id:k+"-"+j,loadedScu:0,unloadedScu:0
+  }))}));
+  const s=assignSections(base,["#123456","#abcdef","#654321"]);
+  const route=getRouteChecklist(s,{startLocation:"Levski",forceStartStop:true,
+    getLocationSystem:name=>["Levski","People's Service Station Delta"].includes(name)?"Nyx":"Stanton"});
+  const step=timeline(route).find(t=>t.location==="Orison");
+  const frame=previewStep(s,route,step);
+  const p=localPlan(frame.s,frame.stops,visit(frame.s,frame.stops,step.location));
+  for(const mode of ["Deck","3D"])for(const rot of [0,1,2,3]){
+    const svg=draw(p,frame.s,mode,-1,rot);
+    assert.equal(svg.match(/>2<\/text>/g)?.length,2);
+    assert.equal(svg.match(/<circle /g)?.length,2);
+  }
+});
