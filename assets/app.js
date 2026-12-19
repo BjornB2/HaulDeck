@@ -3,8 +3,8 @@ import {initLink,openLink,captureState,captureNow} from "./link.js?v=69";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=76";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=76";
-import {visit,activeVisit,loadContract} from "./stop.js?v=76";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=76";
+import {visit,activeVisit,loadContract} from "./stop.js?v=77";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=77";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=74";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -620,17 +620,21 @@ function renderActionsMode(session) {
   const work=activeVisit(session,stops,actionLocation,state.screen.pickupChoice);
   const c=work.contract;
   const name=row=>row.contractName||"Contract "+(session.contracts.indexOf(row)+1);
+  const ramp=work.physical?.ramp;
+  const risks=work.physical?.risks.get(c);
   const picker=work.remaining>1?`<div class="pickup-picker">
     <label>${work.combined?"Switch to a single contract":"Load per contract"}<select data-action="pick-contract">
-      ${work.queue.map((row,i)=>`<option value="${escapeAttribute(row.id)}" ${row===c?"selected":""}>${i+1} · ${escapeHtml(name(row))}${row.rewardAuec?" · "+escapeHtml(row.rewardAuec)+" aUEC":""}</option>`).join("")}
+      ${work.queue.map((row,i)=>`<option value="${escapeAttribute(row.id)}" ${row===c?"selected":""}>${i+1} · ${i===0&&ramp?"Recommended · ":""}${escapeHtml(name(row))}${row.rewardAuec?" · "+escapeHtml(row.rewardAuec)+" aUEC":""}</option>`).join("")}
       ${work.combined?'<option selected value="*">All contracts together</option>':""}
     </select></label>
+    ${risks?`<small class="pickup-warning" role="alert">Loading this first may block ${escapeHtml([...risks].join(", "))}.${c!==work.queue[0]?" Start with "+escapeHtml(name(work.queue[0]))+".":" Check access before loading."}</small>`:""}
     ${work.conflicts.length?`<small class="pickup-warning">Load separately · Multiple contracts contain ${escapeHtml(work.conflicts.join(", "))}.</small>`:
       work.combined?"":`<button class="secondary full-width" data-action="combine-load">Load all at once · ${work.stopScu} SCU</button><small>Distinct goods · Check elevator capacity in-game.</small>`}
     </div>`:"";
   const header=work.phase==="load"?picker+`<header class="contract-load"><p class="eyebrow">${work.combined?"Load all at once":"Load contract"} · ${work.loadScu} SCU</p>
     <h3>${work.combined?work.remaining+" contracts together":escapeHtml(name(c))}</h3>
-    <small>${work.combined?work.queue.map(row=>escapeHtml(name(row))).join(" · "):[c.issuer,c.rewardAuec?c.rewardAuec+" aUEC":"",work.remaining>1?(work.remaining-1)+" more here":"Last at this stop"].filter(Boolean).map(escapeHtml).join(" · ")}</small></header>`:"";
+    <small>${work.combined?work.queue.map(row=>escapeHtml(name(row))).join(" · "):[c.issuer,c.rewardAuec?c.rewardAuec+" aUEC":"",work.remaining>1?(work.remaining-1)+" more here":"Last at this stop"].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+    ${ramp?'<small>Load in order · Deepest first, toward the ramp</small>':""}</header>`:"";
   const done=work.phase==="load"?`<button class="primary full-width contract-done" data-action="load-contract" data-contract-id="${work.combined?"*":escapeAttribute(c.id)}">✓ Done · ${work.loadScu} SCU loaded</button>`:"";
   const hasUnload=state.screen.hadUnload||work.unloadScu>0;
   const hasLoad=state.screen.hadLoad||work.loadScu>0;

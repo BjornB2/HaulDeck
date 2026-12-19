@@ -330,3 +330,46 @@ test("Choose a different contract first, or load unique goods together and pin o
   assert.equal(loadContract(conflict,stops,"Hub","*","*"),null);
   assert.equal(activeVisit(conflict,stops,"Hub","other").loadScu,64);
 });
+
+import {loadingOrder} from "../assets/stop.js";
+test("Physical order respects access lanes, opposite ramps and supports",()=>{
+  const front={id:"a",name:"Near",bay:0,x:0,y:0,z:0,w:1,d:1,h:1,phase:"next"};
+  const rear={...front,id:"b",name:"Far",y:3};
+  const queue=[front,rear].map(item=>({id:item.id,items:[item]}));
+  const bay={w:2,d:4,cells:[front]};
+  const plan={entry:"Rear",bays:[{...bay,label:"Main"}],boxes:[front,rear]};
+  const order=loadingOrder({},plan,queue);
+  assert.deepEqual(order.lines,["b","a"]);
+  assert.deepEqual([...order.risks.get(queue[0])],["Main · Far"]);
+  assert.deepEqual(loadingOrder({reverse:true},plan,queue).lines,["a","b"]);
+  assert.equal(loadingOrder({}, {...plan,entry:"Lift"},queue).risks.size,0);
+  assert.equal(loadingOrder({}, {...plan,boxes:[front,{...rear,x:1}]},queue).risks.size,0);
+  const stacked=loadingOrder({}, {...plan,boxes:[front,{...rear,z:1,y:0,d:2}]},queue);
+  assert.deepEqual(stacked.sequence.map(b=>b.id),["a","b"]);
+  assert.equal(stacked.risks.size,0);
+});
+
+test("Ironclad warns when a selected contract obstructs deeper cargo",()=>{
+  const s=run("Drake Ironclad",[96,192]);
+  const [a,b]=s.contracts[0].items;
+  s.contracts[0].items=[a];
+  s.contracts.push({id:"rear",pickupLocation:"Hub",items:[b]});
+  const stops=[{name:"Hub",loadScu:288,loads:[a,b].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:b.dropoffLocation,sequence:2,unloadScu:192,loads:[]},
+    {name:a.dropoffLocation,sequence:3,unloadScu:96,loads:[]}];
+  const selected=activeVisit(s,stops,"Hub","rear");
+  assert.equal(selected.contract.id,"rear");
+  assert.equal(selected.queue[0].id,"contract");
+  assert.ok(selected.physical.risks.get(selected.contract).has("B · Stop 0"));
+  assert.equal(activeVisit(s,stops,"Hub").physical.risks.has(s.contracts[0]),false);
+});
+
+test("Only aligned Ironclad bays share an approach",()=>{
+  const front={id:"a",name:"Near",bay:1,x:0,y:0,z:0,w:1,d:1,h:1,phase:"next"};
+  const rear={...front,id:"b",name:"Far",bay:3};
+  const queue=[front,rear].map(item=>({id:item.id,items:[item]}));
+  const plan={entry:"Front",bays:[..."ABCD"].map(label=>({label,d:20})),boxes:[front,rear]};
+  const s={ship:"Drake Ironclad"};
+  assert.ok(loadingOrder(s,plan,queue).risks.get(queue[0]).has("D · Far"));
+  assert.equal(loadingOrder(s,{...plan,boxes:[front,{...rear,bay:2}]},queue).risks.size,0);
+});

@@ -16,12 +16,96 @@ export function visit(s,stops,location,priority="") {
   return {location,phase,unloadScu,loadScu,loads,unloadIds:new Set(unload.map(i=>i.id))};
 }
 
+// A crate travels inward along a lane at its final height. Only overlapping
+// X/Z lanes obstruct one another. The Ironclad's rear grids extend A and B.
+export function loadingOrder(s,plan,queue){
+  const boxes=plan.boxes.filter(b=>b.phase==="next");
+  const owner=new Map(queue.flatMap(c=>c.items.map(i=>[i.id,c])));
+  const ramp=["Front","Rear","Side"].includes(plan.entry);
+  const extended=s.ship==="Drake Ironclad"&&!s.reverse;
+  const depth=b=>{
+    const offset=extended&&(b.bay===2||b.bay===3)?plan.bays[b.bay-2].d:0;
+    return ramp?offset+(s.reverse?plan.bays[b.bay].d-b.y:b.y+b.d):0;
+  };
+  const lanes=new Map(),edges=[];
+  for(const box of boxes){
+    const bay=plan.bays[box.bay];
+    if(box.z){
+      const supports=new Set();
+      for(let y=box.y;y<box.y+box.d;y++)for(let x=box.x;x<box.x+box.w;x++){
+        const below=bay.cells[((box.z-1)*bay.d+y)*bay.w+x];
+        if(below?.phase==="next")supports.add(below);
+      }
+      for(const below of supports)edges.push({before:below,after:box,support:true});
+    }
+    if(!ramp)continue;
+    const channel=extended&&box.bay<4?box.bay%2:box.bay;
+    for(let x=box.x;x<box.x+box.w;x++)for(let z=box.z;z<box.z+box.h;z++){
+      const key=[channel,x,z].join("/");
+      if(!lanes.has(key))lanes.set(key,[]);
+      lanes.get(key).push(box);
+    }
+  }
+  for(const lane of lanes.values()){
+    lane.sort((a,b)=>depth(b)-depth(a));
+    for(let i=1;i<lane.length;i++)edges.push({before:lane[i-1],after:lane[i],support:false});
+  }
+  // Aggregate physical prerequisites by contract or cargo line. When two
+  // groups straddle each other keep supports first and report the obstruction.
+  function order(keys,key){
+    const pending=new Map(keys.map(k=>[k,{key:k,under:new Set(),behind:new Set(),depth:0}]));
+    for(const b of boxes){
+      const node=pending.get(key(b));
+      node.depth=Math.max(node.depth,depth(b));
+    }
+    for(const {before,after,support} of edges){
+      const a=key(before),b=key(after);
+      if(a!==b)pending.get(b)[support?"under":"behind"].add(a);
+    }
+    const result=[];
+    while(pending.size){
+      const first=[...pending.values()].sort((a,b)=>a.under.size-b.under.size||
+        a.behind.size-b.behind.size||b.depth-a.depth)[0];
+      result.push(first.key);
+      pending.delete(first.key);
+      for(const node of pending.values()){
+        node.under.delete(first.key);
+        node.behind.delete(first.key);
+      }
+    }
+    return result;
+  }
+  const contracts=order(queue,b=>owner.get(b.id));
+  const lines=order([...new Set(boxes.map(b=>b.id))],b=>b.id);
+  const risks=new Map();
+  for(const {before,after,support} of edges){
+    const front=owner.get(after.id),back=owner.get(before.id);
+    if(support||front===back)continue;
+    if(!risks.has(front))risks.set(front,new Set());
+    risks.get(front).add(plan.bays[before.bay].label+" · "+before.name);
+  }
+  // A long upper crate can extend deeper than one of its supports.
+  const requires=new Map(boxes.map(b=>[b,new Set()]));
+  for(const {before,after} of edges)requires.get(after).add(before);
+  const sequence=[],seen=new Set();
+  function append(box){
+    if(seen.has(box))return;
+    seen.add(box);
+    requires.get(box).forEach(append);
+    sequence.push(box);
+  }
+  boxes.sort((a,b)=>depth(b)-depth(a)||a.z-b.z).forEach(append);
+  return {contracts,lines,risks,ramp,sequence};
+}
+
 // Compare the goods on this elevator trip, once per contract.
 export function activeVisit(s,stops,location,choice=""){
   const priority=choice==="*"?"":choice;
   const work=visit(s,stops,location,priority);
   if(work.phase!=="load")return work;
-  const queue=pickupOrder(s,stops).filter(c=>c.items.some(i=>work.loads.has(i.id)));
+  const planned=pickupOrder(s,stops).filter(c=>c.items.some(i=>work.loads.has(i.id)));
+  const physical=s.ship?loadingOrder(s,planHold(s,stops,priority),planned):null;
+  const queue=physical?.contracts??planned;
   const owners=new Map(),overlap=new Map();
   for(const c of queue)for(const item of c.items){
     if(!work.loads.has(item.id))continue;
@@ -34,7 +118,7 @@ export function activeVisit(s,stops,location,choice=""){
   const combined=choice==="*"&&queue.length>1&&!conflicts.length;
   const contract=combined?null:queue.find(c=>c.id===choice)||queue[0];
   const loads=combined?work.loads:new Map(contract.items.filter(i=>work.loads.has(i.id)).map(i=>[i.id,work.loads.get(i.id)]));
-  return {...work,contract,combined,priority,queue,conflicts,remaining:queue.length,stopScu:work.loadScu,loads,
+  return {...work,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
     loadScu:[...loads.values()].reduce((sum,n)=>sum+n,0)};
 }
 

@@ -1,4 +1,4 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=76";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=77";
 import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=76";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
@@ -211,12 +211,22 @@ function manifest(s,p,actions) {
   for(const phase of work?[unloading?"loaded":"next"]:["next","later","loaded"]) {
     const groups=p.items.filter(i=>i[phase]).sort((a,b)=>phase==="loaded"?a.order-b.order:b.order-a.order);
     if(!groups.length)continue;
+    const physical=phase==="next"&&work?.physical;
+    if(physical)groups.sort((a,b)=>physical.lines.indexOf(a.id)-physical.lines.indexOf(b.id));
     if(actions?.header)list.push(actions.header);
     else if(work)list.push(`<p class="eyebrow">${unloading?"Unload here":"Load here · in order"} · ${esc(work.location)}</p>`);
     else list.push(`<p class="eyebrow">${{next:"Load in this order",later:"Reserve for later pickups",loaded:"On board · delivery order"}[phase]}</p>`);
+    const sequence=physical?.sequence?.filter(b=>work.loads.has(b.id));
+    if(physical?.ramp&&groups.length>1){
+      const byId=new Map(groups.map(i=>[i.id,i]));
+      list.push(`<details><summary>Crate order · ${sequence.length} estimated</summary>${sequence.map((box,index)=>{
+        const i=byId.get(box.id);
+        return `<small>${index+1}. ${esc(i.commodity)} · ${box.size} SCU → ${esc(i.name)} · ${coords(p.bays[box.bay],box)}</small>`;
+      }).join("")}</details>`);
+    }
     for(const i of groups){
       const zone=s.zones.find(z=>z.destination===i.name);
-      const boxes=p.boxes.filter(box=>box.phase===phase&&box.id===i.id)
+      const boxes=sequence?sequence.filter(box=>box.id===i.id):p.boxes.filter(box=>box.phase===phase&&box.id===i.id)
         .sort((a,b)=>a.z-b.z || (s.reverse?a.y-b.y:b.y-a.y));
       if(unloading)boxes.reverse();
       const tally=new Map();
