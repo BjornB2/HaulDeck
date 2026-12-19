@@ -6,7 +6,7 @@ import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.j
 import {visit} from "./stop.js?v=60";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=52";
+import { capturePanel, bindCapture } from "./capture.js?v=67";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -51,6 +51,26 @@ document.addEventListener("paste", event => {
   receiveImage(image);
 });
 
+function applyScan(job,explicit){
+  if(state.screen.name!=="contract")return;
+  const draft=collectDraftFromForm();
+  const blank=draft.items.length===1&&!draft.items[0].id&&!draft.items[0].commodity&&!draft.items[0].dropoffLocation&&
+    !draft.items[0].pickupLocation&&draft.items[0].quantityScu==="1"&&draft.items[0].boxLimit===32;
+  if(!explicit&&(!blank||state.screen.contractId||draft.pickupLocation&&draft.pickupLocation!==getCurrentSession().startLocation&&draft.pickupLocation!==job.draft.pickupLocation))return;
+  const scan=job.draft;
+  if(blank)draft.items=[];
+  if(!draft.pickupLocation||blank)draft.pickupLocation=scan.pickupLocation;
+  for(const key of ["contractName","rank","issuer","rewardAuec"])if(!draft[key])draft[key]=scan[key];
+  for(const item of scan.items){
+    const pickup=item.pickupLocation||scan.pickupLocation;
+    draft.items.push({...emptyCargoDraft(),...item,pickupLocation:pickup===draft.pickupLocation?"":pickup});
+  }
+  job.applied=true;
+  job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
+  state.screen={...state.screen,preset:draft};
+  render();
+}
+
 function receiveImage(image) {
   if(!["dashboard","contract"].includes(state.screen.name)||document.querySelector("dialog[open]")){
     pendingImage=image;
@@ -63,7 +83,7 @@ function receiveImage(image) {
     window.scrollTo(0,0);
   }
   pendingImage=null;
-  bindCapture(state.catalogs,image);
+  bindCapture(state.catalogs,image,applyScan);
   updateTelemetry();
 }
 
@@ -276,7 +296,7 @@ function render() {
     if(state.screen.name==="load")bindMap(session,routeFor(session),getActionLocation());
     else bindPreview(session,routeFor(session));
   }
-  bindCapture(state.catalogs);
+  bindCapture(state.catalogs,null,applyScan);
 }
 
 function renderTopbar(session) {
@@ -1352,7 +1372,7 @@ function renderWarnings(warnings) {
 async function loadCatalogs() {
   try {
     const [locations, commodities] = await Promise.all([
-      fetch("./public/data/locations.json").then((response) => response.json()),
+      fetch("./public/data/locations.json?v=67").then((response) => response.json()),
       fetch("./public/data/commodities.json").then((response) => response.json()),
     ]);
     const normalizedLocations = normalizeLocationCatalog(locations);

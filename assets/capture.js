@@ -2,6 +2,8 @@ let capture;
 let worker;
 
 export function readContract(text, catalog) {
+  // OCR often doubles the round zero or reads a trailing 5 as S.
+  text=text.replace(/\bS(\d)DC[O0]{1,2}(S5?|\d)\b/gi,(_,site,last)=>"S"+site+"DC0"+(last.startsWith("S")?"5":last));
   const clean = value => value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const contains = (line,value) => clean(value) && (" "+clean(line)+" ").includes(" "+clean(value)+" ");
   const locationsIn = line => catalog.locations.filter(row => contains(line,row.name) || row.aliases.some(alias=>contains(line,alias))).map(row=>row.name);
@@ -14,7 +16,15 @@ export function readContract(text, catalog) {
     if(/\b(?:collect|from|retrieve|pick\s*up)\b/i.test(line)) pickup.push(...locationsIn(line));
     if(/\b(?:deliver(?:y)?|to|drop\s*off)\b/i.test(line)) dropoff.push(...locationsIn(line));
   }
-  const commodities = catalog.commodities.filter(value=>contains(text,value));
+  // Claim longer names first. A separate Food objective can still match.
+  let remaining=" "+clean(text)+" ";
+  const commodities=[];
+  for(const name of [...catalog.commodities].sort((a,b)=>b.length-a.length)){
+    const token=" "+clean(name)+" ";
+    if(!remaining.includes(token))continue;
+    commodities.push(name);
+    while(remaining.includes(token))remaining=remaining.replaceAll(token," ");
+  }
   const numbers = (source,pattern) => unique([...source.matchAll(pattern)].map(m=>m[1].replace(/[,. ]/g,"")));
   // The denominator is the contract quantity, even after a partial delivery.
   // Prefer objective lines over crate sizes, page controls and other nearby text.
@@ -25,6 +35,68 @@ export function readContract(text, catalog) {
   return {locations,pickup:unique(pickup),dropoff:unique(dropoff),commodities,
     scu:totals.length?totals:progress.length?progress:amounts(text),
     rewards:numbers(text,/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
+}
+
+// Bind each delivery quantity to its own commodity and corresponding pickup.
+// Refuse a partial draft if a visible objective cannot be resolved.
+export function objectiveDraft({objectives,details="",heading="",reward=""},catalog){
+  const parts=objectives.replace(/\s+/g," ").split(/(?=\b(?:deliver|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
+    .filter(line=>/^(deliver|collect|retrieve|pick\s*up|drop\s*off)\b/i.test(line));
+  const deliveries=[],collections=[];
+  for(const part of parts){
+    const isDelivery=/^(deliver|drop\s*off)/i.test(part);
+    const match=readContract(part,catalog);
+    const locations=isDelivery?match.dropoff:match.pickup;
+    if(locations.length!==1||match.commodities.length>1)return null;
+    const row={commodity:match.commodities[0],location:locations[0]};
+    if(isDelivery){
+      if(match.scu.length!==1||!(Number(match.scu[0])>0))return null;
+      deliveries.push({...row,quantityScu:Number(match.scu[0])});
+    }else collections.push(row);
+  }
+  if(!deliveries.length||!collections.length)return null;
+  const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes)\b/i);
+  const items=[];
+  for(const d of deliveries){
+    const origins=collections.filter(c=>!d.commodity||!c.commodity||c.commodity===d.commodity);
+    if(origins.length!==1)return null;
+    const commodity=d.commodity||origins[0].commodity;
+    if(!commodity||origins[0].location===d.location)return null;
+    items.push({commodity,quantityScu:d.quantityScu,pickupLocation:origins[0].location,
+      dropoffLocation:d.location,boxLimit:Number(limit?.[1])||32});
+  }
+  if(collections.some(c=>!items.some(i=>i.pickupLocation===c.location&&(!c.commodity||i.commodity===c.commodity))))return null;
+  const pickupLocation=items[0].pickupLocation;
+  for(const item of items)if(item.pickupLocation===pickupLocation)item.pickupLocation="";
+  const contractName=heading.replace(/\s+/g," ").trim();
+  const amount=reward.match(/\bReward[^\n]*?\b(\d{1,3}(?:[.,]\d{3})+|\d{3,})\s*(?:a?UEC)?\s*$/im)?.[1]?.replace(/\D/g,"");
+  return {pickupLocation,items,contractName:/\bHaul\b/i.test(contractName)?contractName:"",
+    rank:contractName.match(/^([A-Za-z ]+) Rank\b/i)?.[1]||"",
+    issuer:reward.match(/Contracted By\s+([^\n]+)/i)?.[1]?.trim()||"",rewardAuec:amount||""};
+}
+
+// The contract board is centred. Read the selected offer separately from
+// the list, wallet, narrative and objective progress counters.
+async function scanBoard(img,engine,job){
+  const W=img.naturalWidth,H=img.naturalHeight;
+  if(W<1000||H<600||W/H<1.45)return;
+  const width=Math.min(W,H*16/9),left=(W-width)/2;
+  const scale=Math.min(2.5,Math.max(1,3600/width));
+  const region=async(x,y,w,h,mode="6")=>{
+    if(capture!==job)return "";
+    const c=document.createElement("canvas");
+    c.width=Math.round(width*w*scale);c.height=Math.round(H*h*scale);
+    const ctx=c.getContext("2d");
+    ctx.filter="grayscale(1) invert(1) contrast(180%)";
+    ctx.drawImage(img,left+width*x,H*y,width*w,H*h,0,0,c.width,c.height);
+    return (await engine.recognize(c,{tessedit_pageseg_mode:mode})).data.text.trim();
+  };
+  const objectives=await region(.64,.28,.28,.45);
+  if(!/primary\s+objectives/i.test(objectives)||!/(collect|deliver|pick\s*up)/i.test(objectives))return;
+  const details=await region(.35,.27,.25,.23);
+  const reward=await region(.68,.16,.245,.09);
+  const heading=await region(.35,.17,.30,.07,"7");
+  return {objectives,details,reward,heading};
 }
 
 export function clearCapture() {
@@ -63,7 +135,7 @@ async function startWorker() {
   return w;
 }
 
-export function bindCapture(catalog, file) {
+export function bindCapture(catalog, file, applyDraft) {
   const panel = document.querySelector(".capture");
   if (!panel) return clearCapture();
   const img = panel.querySelector("img");
@@ -82,7 +154,22 @@ export function bindCapture(catalog, file) {
     if (!capture) return img.removeAttribute("src");
     img.src = capture.url;
     if (!capture.text) return;
-    const {locations,pickup,dropoff,commodities,scu,rewards} = readContract(capture.text,catalog);
+    if(capture.draft){
+      const job=capture,draft=job.draft;
+      for(const row of draft.items){
+        const line=document.createElement("div");
+        line.textContent=(row.pickupLocation||draft.pickupLocation)+" → "+row.dropoffLocation+" · "+row.quantityScu+" SCU "+row.commodity;
+        suggestions.append(line);
+      }
+      if(!job.applied){
+        const apply=document.createElement("button");
+        apply.textContent="Apply "+draft.items.length+" cargo line"+(draft.items.length===1?"":"s");
+        apply.onclick=()=>applyDraft(job,true);
+        suggestions.append(apply);
+      }
+      return;
+    }
+    const {locations,pickup,dropoff,commodities,scu,rewards} = readContract(capture.objectives||capture.text,catalog);
     const fields=[
       ["pickupLocation",pickup],["itemDropoffLocation",dropoff],
       ["itemCommodity",commodities],["itemQuantityScu",scu],["rewardAuec",rewards],
@@ -115,8 +202,8 @@ export function bindCapture(catalog, file) {
       }
       suggestions.append(line);
     };
-    add("Pickup",pickup.length?pickup:locations,"pickupLocation");
-    add("Drop-off",dropoff.length?dropoff:locations,"itemDropoffLocation");
+    add("Pickup",pickup.length?pickup:locations.filter(v=>!dropoff.includes(v)),"pickupLocation");
+    add("Drop-off",dropoff.length?dropoff:locations.filter(v=>!pickup.includes(v)),"itemDropoffLocation");
     add("Cargo",commodities,"itemCommodity");
     add("SCU",scu,"itemQuantityScu");
     add("aUEC",rewards,"rewardAuec");
@@ -132,13 +219,22 @@ export function bindCapture(catalog, file) {
     if (capture) URL.revokeObjectURL(capture.url);
     const job = capture = {update,url:URL.createObjectURL(blob),message:"Reading screenshot locally…"};
     img.classList.remove("zoom");
+    panel.scrollTop=0;
+    window.scrollTo({top:0,behavior:"instant"});
     update();
     try {
       const engine = await (worker ??= startWorker());
       if (capture !== job) return;
-      const result = await engine.recognize(new Uint8Array(await blob.arrayBuffer()));
-      job.text = result.data.text.trim();
-      job.message = job.text ? "Click a match to fill the form. Cargo values apply to the last line. Verify before saving." : "No text found. Try a closer crop.";
+      await img.decode();
+      const board=await scanBoard(img,engine,job).catch(()=>null);
+      if(capture!==job)return;
+      job.text=board?[board.heading,board.reward,board.objectives,board.details].join("\n"):
+        (await engine.recognize(new Uint8Array(await blob.arrayBuffer()))).data.text.trim();
+      if(capture!==job)return;
+      job.objectives=board?.objectives;
+      job.draft=objectiveDraft(board||{objectives:job.text},catalog);
+      job.message=job.text?"Check the recognized values before saving.":"No text found. Try a closer crop.";
+      if(job.draft&&applyDraft)applyDraft(job,false);
     } catch {
       job.message = "Scanner unavailable. Use the preview or paste a smaller crop.";
       if (job === capture) worker = undefined;

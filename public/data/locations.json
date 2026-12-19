@@ -52,6 +52,7 @@
   { "name": "Devlin Scrap & Salvage", "system": "Stanton", "aliases": ["Devlin"] },
 
   { "name": "New Babbage", "system": "Stanton", "aliases": ["NB"] },
+  { "name": "Covalex Distribution Center S4DC05", "system": "Stanton", "aliases": ["S4DC05", "Covalex Distribution Centre S4DC05"] },
   { "name": "Port Tressler", "system": "Stanton", "aliases": ["Tressler", "PT"] },
   { "name": "Shubin Mining Facility SM0-10", "system": "Stanton", "aliases": ["SM0-10"] },
   { "name": "Shubin Mining Facility SM0-13", "system": "Stanton", "aliases": ["SM0-13"] },

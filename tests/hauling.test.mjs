@@ -69,3 +69,35 @@ test("Partial delivery uses total, distinct objectives stay ambiguous",()=>{
   assert.deepEqual(readContract(text,catalog).scu,["7"]);
   assert.deepEqual(readContract(text+"\nDeliver 0/1 SCU to Orison",catalog).scu,["7","1"]);
 });
+
+import {objectiveDraft} from "../assets/capture.js";
+test("Separate selected offer regions keep both cargo lines, crate limit and payout distinct",()=>{
+  const board={
+    objectives:`PRIMARY OBJECTIVES
+      Deliver Pressurized Ice to Covalex Distribution Center I
+      S4DCO05 on microTech: 0/31 SCU
+      Collect Pressurized Ice from Port Tressler.
+      Deliver Processed Food to Covalex Distribution Center
+      S4DCO0S5 on microTech: 0/388 SCU
+      Collect Processed Food from Port Tressler.`,
+    details:"Their ship couldn't handle 16 SCU\ncontainers.",
+    heading:"Experienced Rank - Direct Medium Cargo Haul",
+    reward:"Reward 1 163,250\nContract Availability 1h 9m\nContracted By Covalex Independent Contractors"
+  };
+  const draft=objectiveDraft(board,catalog);
+  assert.equal(draft.rewardAuec,"163250");
+  assert.equal(draft.issuer,"Covalex Independent Contractors");
+  assert.equal(draft.rank,"Experienced");
+  assert.equal(draft.pickupLocation,"Port Tressler");
+  assert.deepEqual(draft.items.map(i=>[i.commodity,i.quantityScu,i.boxLimit,i.dropoffLocation]),[
+    ["Pressurized Ice",31,16,"Covalex Distribution Center S4DC05"],
+    ["Processed Food",388,16,"Covalex Distribution Center S4DC05"]
+  ]);
+  assert.equal(objectiveDraft({...board,objectives:board.objectives.replace("0/388 SCU","")},catalog),null);
+});
+test("Scanner keeps per-line pickup overrides and supports collection first",()=>{
+  const draft=objectiveDraft({objectives:"Collect Waste from Levski. Deliver 0/7 SCU Waste to Everus Harbor. Collect Copper from Port Tressler. Deliver 0/10 SCU Copper to Orison."},catalog);
+  assert.deepEqual(draft.items.map(i=>[i.pickupLocation,i.dropoffLocation]),[["","Everus Harbor"],["Port Tressler","Orison"]]);
+  assert.deepEqual(readContract("Processed Food",catalog).commodities,["Processed Food"]);
+  assert.deepEqual(readContract("Processed Food and Food",catalog).commodities,["Processed Food","Food"]);
+});

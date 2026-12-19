@@ -835,3 +835,10 @@ button:hover { filter:brightness(1.18); }
   .capture { position:sticky; top:6rem; max-height:calc(100vh - 7rem); overflow:auto; }
   .flight-grid .destinations-card { margin:0; max-height:65vh; overflow:auto; }
 }
+
+.screen-contract > #telemetry { grid-column:1/-1; margin:0; }
+@media(max-width:999px) {
+  .screen-contract { grid-template-columns:minmax(0,1fr); }
+  .screen-contract > #telemetry { order:-2; }
+  .screen-contract > .capture:has(.capture-image:not([hidden])) { order:-1; }
+}
