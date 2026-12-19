@@ -1,5 +1,5 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=75";
-import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=75";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=76";
+import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=76";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -273,14 +273,14 @@ export function mapPanel(s,stops,location="",actions=null) {
 }
 export const entryRotation = s => s.reverse ? 3 : 1;
 let mode="3D", layer=-1, rotation=1, lastView;
-export function bindMap(s,stops,location="") {
+export function bindMap(s,stops,location="",choice="") {
   const panel=document.querySelector(".hold");
   if(!panel)return;
   const key=JSON.stringify([s.id,s.ship,!!s.reverse]);
   if(key!==lastView){
     lastView=key;rotation=entryRotation(s);mode="3D";layer=-1;
   }
-  const plan=location?localPlan(s,stops,(panel.closest(".screen-load")?activeVisit:visit)(s,stops,location)):planHold(s,stops);
+  const plan=location?localPlan(s,stops,panel.closest(".screen-load")?activeVisit(s,stops,location,choice):visit(s,stops,location)):planHold(s,stops);
   const view=panel.querySelector(".map-view");
   const select=panel.querySelector("[data-layer]");
   if(layer>=select.options.length-1)layer=-1;

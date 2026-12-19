@@ -296,3 +296,37 @@ test("Manual zones only confirm the current trip's planned SCU",()=>{
   const stops=[{name:"Hub",loadScu:24,loads:[{id:"line0",amount:24}]}];
   assert.equal(loadContract(s,stops,"Hub","contract").contracts[0].items[0].loadedScu,24);
 });
+
+test("Choose a different contract first, or load unique goods together and pin only this visit",()=>{
+  const s=run("Drake Ironclad",[32,16,8,64]);
+  const [a,b,later,other]=s.contracts[0].items;
+  later.pickupLocation="Elsewhere";
+  later.commodity=other.commodity="Copper";
+  other.dropoffLocation=a.dropoffLocation;
+  s.contracts[0].items=[a,b,later];
+  s.contracts.push({id:"other",pickupLocation:"Hub",items:[other]});
+  const stops=[{name:"Hub",loadScu:112,loads:[a,b,other].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:a.dropoffLocation,sequence:2,unloadScu:96,loads:[]},
+    {name:b.dropoffLocation,sequence:3,unloadScu:16,loads:[]}];
+  assert.equal(activeVisit(s,stops,"Hub").combined,false);
+  const picked=activeVisit(s,stops,"Hub","other");
+  assert.equal(picked.contract.id,"other");
+  assert.equal(picked.loadScu,64);
+  const single=loadContract(s,stops,"Hub","other","other");
+  assert.deepEqual(single.contracts.flatMap(c=>c.items.map(i=>i.loadedScu)),[0,0,0,64]);
+  assert.ok(single.pins.every(b=>b.id===other.id));
+  const all=activeVisit(s,stops,"Hub","*");
+  assert.equal(all.combined,true);
+  assert.equal(all.loadScu,112);
+  assert.equal(localPlan(s,stops,all).items.length,3);
+  const result=loadContract(s,stops,"Hub","*","*");
+  assert.deepEqual(result.contracts.flatMap(c=>c.items.map(i=>i.loadedScu)),[32,16,0,64]);
+  assert.equal(result.pins.reduce((n,b)=>n+b.size,0),112);
+  const conflict=structuredClone(s);
+  conflict.contracts[1].items[0].commodity="  FOOD ";
+  const blocked=activeVisit(conflict,stops,"Hub","*");
+  assert.deepEqual(blocked.conflicts.map(n=>n.toLowerCase()),["food"]);
+  assert.equal(blocked.combined,false);
+  assert.equal(loadContract(conflict,stops,"Hub","*","*"),null);
+  assert.equal(activeVisit(conflict,stops,"Hub","other").loadScu,64);
+});

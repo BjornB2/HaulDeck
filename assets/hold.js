@@ -104,7 +104,7 @@ export function pickupOrder(session,stops){
   })).filter(row=>row.depth!==-Infinity).sort((a,b)=>b.depth-a.depth).map(row=>row.contract);
 }
 
-function wave(session, stops) {
+function wave(session, stops, first) {
   const items = cargo(session).map(item=>({
     ...item, name:item.dropoffLocation, loaded:item.loadedScu-item.unloadedScu, next:0, later:0,
     order:stops.find(stop=>stop.name===item.dropoffLocation && stop.unloadScu)?.sequence ?? Infinity,
@@ -117,7 +117,8 @@ function wave(session, stops) {
     }
   }
   const priority=new Map(pickupOrder(session,stops).flatMap((c,index)=>c.items.map(i=>[i.id,index])));
-  const rank=i=>i.next?priority.get(i.id):Infinity;
+  const selected=new Set(session.contracts.find(c=>c.id===first)?.items.map(i=>i.id));
+  const rank=i=>i.next?(selected.has(i.id)?-1:priority.get(i.id)):Infinity;
   return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order ||
     rank(a)-rank(b) || b.quantityScu-a.quantityScu);
 }
@@ -219,10 +220,10 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
 }
 
 const planCache=new WeakMap();
-export function planHold(session,stops) {
+export function planHold(session,stops,first="") {
   const cached=planCache.get(session);
-  if(cached?.stops===stops)return cached.result;
-  const items=wave(session,stops);
+  if(cached?.stops===stops&&cached.first===first)return cached.result;
+  const items=wave(session,stops,first);
   const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
   function layout(gap) {
     let best=pack(session,items,gap);
@@ -252,6 +253,6 @@ export function planHold(session,stops) {
       alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
   const result={...plan,preferred};
-  planCache.set(session,{stops,result});
+  planCache.set(session,{stops,first,result});
   return result;
 }

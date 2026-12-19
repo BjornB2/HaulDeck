@@ -1,10 +1,10 @@
 import {exampleContracts} from "./example.js?v=57";
 import {initLink,openLink,captureState,captureNow} from "./link.js?v=69";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=75";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=75";
-import {visit,activeVisit,loadContract} from "./stop.js?v=75";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=75";
+import {readBackup} from "./backup.js?v=76";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=76";
+import {visit,activeVisit,loadContract} from "./stop.js?v=76";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=76";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=74";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -303,7 +303,7 @@ function render() {
     const file=pendingImage;pendingImage=null;receiveImage(file);return;
   }
   if (app.querySelector(".hold")) {
-    if(state.screen.name==="load")bindMap(session,routeFor(session),getActionLocation());
+    if(state.screen.name==="load")bindMap(session,routeFor(session),getActionLocation(),state.screen.pickupChoice);
     else bindPreview(session,routeFor(session));
   }
   bindCapture(state.catalogs,null,applyScan);
@@ -617,12 +617,21 @@ function renderActionsMode(session) {
   const actionLocation = getActionLocation();
   const canUndo = state.undo?.session?.id === session.id;
   const stops=routeFor(session);
-  const work=activeVisit(session,stops,actionLocation);
+  const work=activeVisit(session,stops,actionLocation,state.screen.pickupChoice);
   const c=work.contract;
-  const header=c?`<header class="contract-load"><p class="eyebrow">Load contract · ${work.loadScu} SCU</p>
-    <h3>${escapeHtml(c.contractName||"Contract "+(session.contracts.indexOf(c)+1))}</h3>
-    <small>${[c.issuer,c.rewardAuec?c.rewardAuec+" aUEC":"",work.remaining>1?(work.remaining-1)+" more here":"Last at this stop"].filter(Boolean).map(escapeHtml).join(" · ")}</small></header>`:"";
-  const done=c?`<button class="primary full-width contract-done" data-action="load-contract" data-contract-id="${escapeAttribute(c.id)}">✓ Done · ${work.loadScu} SCU loaded</button>`:"";
+  const name=row=>row.contractName||"Contract "+(session.contracts.indexOf(row)+1);
+  const picker=work.remaining>1?`<div class="pickup-picker">
+    <label>${work.combined?"Switch to a single contract":"Load per contract"}<select data-action="pick-contract">
+      ${work.queue.map((row,i)=>`<option value="${escapeAttribute(row.id)}" ${row===c?"selected":""}>${i+1} · ${escapeHtml(name(row))}${row.rewardAuec?" · "+escapeHtml(row.rewardAuec)+" aUEC":""}</option>`).join("")}
+      ${work.combined?'<option selected value="*">All contracts together</option>':""}
+    </select></label>
+    ${work.conflicts.length?`<small class="pickup-warning">Load separately · Multiple contracts contain ${escapeHtml(work.conflicts.join(", "))}.</small>`:
+      work.combined?"":`<button class="secondary full-width" data-action="combine-load">Load all at once · ${work.stopScu} SCU</button><small>Distinct goods · Check elevator capacity in-game.</small>`}
+    </div>`:"";
+  const header=work.phase==="load"?picker+`<header class="contract-load"><p class="eyebrow">${work.combined?"Load all at once":"Load contract"} · ${work.loadScu} SCU</p>
+    <h3>${work.combined?work.remaining+" contracts together":escapeHtml(name(c))}</h3>
+    <small>${work.combined?work.queue.map(row=>escapeHtml(name(row))).join(" · "):[c.issuer,c.rewardAuec?c.rewardAuec+" aUEC":"",work.remaining>1?(work.remaining-1)+" more here":"Last at this stop"].filter(Boolean).map(escapeHtml).join(" · ")}</small></header>`:"";
+  const done=work.phase==="load"?`<button class="primary full-width contract-done" data-action="load-contract" data-contract-id="${work.combined?"*":escapeAttribute(c.id)}">✓ Done · ${work.loadScu} SCU loaded</button>`:"";
   const hasUnload=state.screen.hadUnload||work.unloadScu>0;
   const hasLoad=state.screen.hadLoad||work.loadScu>0;
   const unloading=work.phase==="unload";
@@ -673,7 +682,7 @@ function renderCargoElevatorHint() {
     <aside class="cargo-elevator-popup" role="status">
       <button class="ghost compact-button hint-close" data-action="dismiss-cargo-hint" aria-label="Dismiss cargo elevator hint">&times;</button>
       <p class="eyebrow">Cargo elevator</p>
-      <p>Pull one contract at a time, or only combine contracts with the same destination. Station inventory shows totals, so mixed destinations become hard to separate.</p>
+      <p>Combine contracts only when their goods are distinct. Check elevator capacity before moving the crates.</p>
     </aside>
   `;
 }
@@ -754,6 +763,12 @@ function bindEvents() {
 
   app.querySelectorAll("[data-action]").forEach((element) => {
     const action = element.dataset.action;
+    if(action==="pick-contract"||action==="combine-load"){
+      element.addEventListener(action==="pick-contract"?"change":"click",()=>{
+        state.screen.pickupChoice=action==="pick-contract"?element.value:"*";
+        render();
+      });
+    }
     if (action === "new-session") element.addEventListener("click", createNewSession);
     if (action === "toggle-archived") element.addEventListener("change", (event) => {
       state.showArchived = event.currentTarget.checked;
@@ -786,12 +801,13 @@ function bindEvents() {
       }
       if(action==="load-contract"){
         const session=getCurrentSession();
-        const next=loadContract(session,routeFor(session),getActionLocation(),element.dataset.contractId);
+        const next=loadContract(session,routeFor(session),getActionLocation(),element.dataset.contractId,state.screen.pickupChoice);
         if(!next)return;
         element.disabled=true;
         const updatedAt=new Date().toISOString();
-        next.contracts=next.contracts.map(c=>c.id===element.dataset.contractId?normalizeContract({...c,updatedAt}):c);
+        next.contracts=next.contracts.map((c,i)=>c!==session.contracts[i]?normalizeContract({...c,updatedAt}):c);
         pushUndo(session);
+        state.screen.pickupChoice="";
         return saveSession({...next,updatedAt});
       }
       maxProgress(element.dataset.contractId,element.dataset.itemId,action.slice(4));
@@ -1127,6 +1143,7 @@ async function maxUnloadZone(zoneId) {
 async function undoProgress() {
   const snapshot = state.undo?.session;
   if (!snapshot) return;
+  state.screen.pickupChoice=state.undo.pickupChoice;
   state.undo = null;
   state.activeLocation = snapshot.routeLocation || state.activeLocation;
   await saveSession(snapshot);
@@ -1134,6 +1151,7 @@ async function undoProgress() {
 
 function pushUndo(session) {
   state.undo = {
+    pickupChoice:state.screen.pickupChoice,
     session: structuredClone(session),
     createdAt: new Date().toISOString(),
   };

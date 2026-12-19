@@ -1,14 +1,14 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=75";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=76";
 
 // A visit is scoped to the selected location even once the planner advances.
-export function visit(s,stops,location) {
+export function visit(s,stops,location,priority="") {
   const unload=cargo(s).filter(i=>i.dropoffLocation===location&&i.loadedScu>i.unloadedScu);
   const unloadScu=unload.reduce((n,i)=>n+i.loadedScu-i.unloadedScu,0);
   const first=stops[0]?.name===location?stops[0]:null;
   const loads=new Map();
   if(!unloadScu && first?.loadScu) {
     if(s.ship) {
-      for(const b of planHold(s,stops).boxes) if(b.phase==="next")loads.set(b.id,(loads.get(b.id)||0)+b.size);
+      for(const b of planHold(s,stops,priority).boxes) if(b.phase==="next")loads.set(b.id,(loads.get(b.id)||0)+b.size);
     } else for(const row of first.loads)loads.set(row.id,row.amount);
   }
   const loadScu=[...loads.values()].reduce((a,b)=>a+b,0);
@@ -16,24 +16,35 @@ export function visit(s,stops,location) {
   return {location,phase,unloadScu,loadScu,loads,unloadIds:new Set(unload.map(i=>i.id))};
 }
 
-// The route preview shows the entire stop. Live loading advances one contract at a time.
-export function activeVisit(s,stops,location){
-  const work=visit(s,stops,location);
+// Compare the goods on this elevator trip, once per contract.
+export function activeVisit(s,stops,location,choice=""){
+  const priority=choice==="*"?"":choice;
+  const work=visit(s,stops,location,priority);
   if(work.phase!=="load")return work;
   const queue=pickupOrder(s,stops).filter(c=>c.items.some(i=>work.loads.has(i.id)));
-  const contract=queue[0];
-  const loads=new Map(contract.items.filter(i=>work.loads.has(i.id)).map(i=>[i.id,work.loads.get(i.id)]));
-  return {...work,contract,remaining:queue.length,stopScu:work.loadScu,loads,
+  const owners=new Map(),overlap=new Map();
+  for(const c of queue)for(const item of c.items){
+    if(!work.loads.has(item.id))continue;
+    const name=item.commodity.trim().replace(/\s+/g," ");
+    const key=name.toLowerCase();
+    if(owners.has(key)&&owners.get(key)!==c)overlap.set(key,name);
+    owners.set(key,c);
+  }
+  const conflicts=[...overlap.values()];
+  const combined=choice==="*"&&queue.length>1&&!conflicts.length;
+  const contract=combined?null:queue.find(c=>c.id===choice)||queue[0];
+  const loads=combined?work.loads:new Map(contract.items.filter(i=>work.loads.has(i.id)).map(i=>[i.id,work.loads.get(i.id)]));
+  return {...work,contract,combined,priority,queue,conflicts,remaining:queue.length,stopScu:work.loadScu,loads,
     loadScu:[...loads.values()].reduce((sum,n)=>sum+n,0)};
 }
 
-export function loadContract(s,stops,location,id){
-  const work=activeVisit(s,stops,location);
-  if(work.phase!=="load"||work.contract.id!==id)return null;
-  const contracts=s.contracts.map(c=>c!==work.contract?c:{...c,items:c.items.map(item=>
+export function loadContract(s,stops,location,id,choice=""){
+  const work=activeVisit(s,stops,location,choice);
+  if(work.phase!=="load"||(work.combined?"*":work.contract.id)!==id)return null;
+  const contracts=s.contracts.map(c=>!c.items.some(i=>work.loads.has(i.id))?c:{...c,items:c.items.map(item=>
     work.loads.has(item.id)?{...item,loadedScu:item.loadedScu+work.loads.get(item.id)}:item)});
   const next={...s,contracts};
-  if(s.ship)next.pins=planHold(s,stops).boxes
+  if(s.ship)next.pins=planHold(s,stops,work.priority).boxes
     .filter(b=>b.phase==="loaded"||(b.phase==="next"&&work.loads.has(b.id)))
     .map(b=>({...b,phase:"loaded"}));
   return next;
@@ -41,7 +52,7 @@ export function loadContract(s,stops,location,id){
 
 // Keep occupied cells in context, without instructions for unrelated freight.
 export function localPlan(s,stops,work) {
-  const p=planHold(s,stops);
+  const p=planHold(s,stops,work.priority);
   const unloading=work.phase==="unload";
   const items=p.items.filter(i=>unloading?work.unloadIds.has(i.id):work.loads.has(i.id));
   const boxes=p.boxes.filter(b=>b.phase==="loaded" || (b.phase==="next" && work.loads.has(b.id)))
