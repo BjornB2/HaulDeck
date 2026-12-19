@@ -1,9 +1,9 @@
-const CACHE_NAME = "hauldeck-v69";
+const CACHE_NAME = "hauldeck-v70";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./assets/app.css?v=68",
-  "./assets/app.js?v=69",
+  "./assets/app.js?v=70",
   "./assets/freighter.svg",
   "./assets/design.css?v=51",
   "./assets/operations.css?v=58",
@@ -21,7 +21,7 @@ const APP_SHELL = [
 
   "./assets/route-planner.js?v=51",
   "./assets/freight.js?v=51",
-  "./assets/capture.js?v=68",
+  "./assets/capture.js?v=70",
   "./public/ocr/tesseract.esm.min.js",
   "./public/ocr/worker.min.js",
   "./public/ocr/tesseract-core-lstm.wasm.js",
@@ -29,7 +29,7 @@ const APP_SHELL = [
   "./public/manifest.webmanifest",
   "./public/icons/icon.svg",
   "./public/data/locations.json?v=67",
-  "./public/data/commodities.json",
+  "./public/data/commodities.json?v=70",
 ];
 
 self.addEventListener("install", (event) => {

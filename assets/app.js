@@ -6,7 +6,7 @@ import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.j
 import {visit} from "./stop.js?v=60";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=68";
+import { capturePanel, bindCapture } from "./capture.js?v=70";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -1376,7 +1376,7 @@ async function loadCatalogs() {
   try {
     const [locations, commodities] = await Promise.all([
       fetch("./public/data/locations.json?v=67").then((response) => response.json()),
-      fetch("./public/data/commodities.json").then((response) => response.json()),
+      fetch("./public/data/commodities.json?v=70").then((response) => response.json()),
     ]);
     const normalizedLocations = normalizeLocationCatalog(locations);
     return {

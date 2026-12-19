@@ -101,3 +101,33 @@ test("Scanner keeps per-line pickup overrides and supports collection first",()=
   assert.deepEqual(readContract("Processed Food",catalog).commodities,["Processed Food"]);
   assert.deepEqual(readContract("Processed Food and Food",catalog).commodities,["Processed Food","Food"]);
 });
+
+test("Repeated commodities stay with their own delivery, even with wrapped SCU and OCR noise",()=>{
+  const objectives=[
+    ["Quartz","Port Tressler","34 I\nSCu"],
+    ["Quartz","Baijini Point","39 SCU"],
+    ["Corundum","Port Tressler","7\nSCU"],
+    ["Corundum","Baijini Point","15 [\nSCcu"]
+  ].map(([cargo,to,total])=>"Deliver "+cargo+" to "+to+": 0/"+total+"\nCollect "+cargo+" from MIC-L2 Long Forest Station.").join("\n");
+  const draft=objectiveDraft({objectives,details:"8 SCU or smaller"},catalog);
+  assert.deepEqual(draft.items.map(i=>i.quantityScu),[34,39,7,15]);
+  assert.ok(draft.items.every(i=>i.boxLimit===8));
+  assert.deepEqual(readContract(objectives,catalog).scu,["34","39","7","15"]);
+});
+
+test("Station names without codes, fuel names and independent origins",()=>{
+  const objectives="Deliver Hydrogen Fuel to Modern Icarus Station at microTech's L5 Lagrange point: 0/60 SCU Collect Hydrogen Fuel from Port Tressler. Deliver Quantum Fuel to Red Crossroads Station: 0/85 SCU Collect Quantum Fuel from Port Tressler. Deliver Hydrogen Fuel to Red Crossroads Station: 0/59 SCU Collect Hydrogen Fuel from Orison.";
+  const draft=objectiveDraft({objectives},catalog);
+  assert.deepEqual(draft.items.map(i=>i.commodity),["Hydrogen Fuel","Quantum Fuel","Hydrogen Fuel"]);
+  assert.equal(draft.items[2].pickupLocation,"Orison");
+  assert.deepEqual(draft.items.map(i=>i.dropoffLocation.slice(0,6)),["MIC-L5","MIC-L4","MIC-L4"]);
+});
+
+test("Separate shared totals never multiply or assume pickup quantities",()=>{
+  const objectives="Deliver Waste to Port Tressler: 0/6 SCU Collect Waste from MIC-L4. Collect Waste from MIC-L2. Deliver Scrap to Port Tressler: 0/5 SCU Collect Scrap from MIC-L1. Collect Scrap from MIC-L4.";
+  const draft=objectiveDraft({objectives,details:"cargo (4 SCU or smaller)"},catalog);
+  assert.deepEqual(draft.splits,[{indices:[0,1],total:6},{indices:[2,3],total:5}]);
+  assert.ok(draft.items.every(i=>i.quantityScu===null&&i.boxLimit===4));
+  const known=objectiveDraft({objectives:objectives.replace("Collect Waste","Collect 2 SCU Waste")},catalog);
+  assert.deepEqual(known.items.map(i=>i.quantityScu),[2,4,null,null]);
+});

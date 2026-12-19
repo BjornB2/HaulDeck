@@ -6,8 +6,9 @@ export function readContract(text, catalog) {
   text=text.replace(/\bS(\d)DC[O0]{1,2}(S5?|\d)\b/gi,(_,site,last)=>"S"+site+"DC0"+(last.startsWith("S")?"5":last));
   const clean = value => value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const contains = (line,value) => clean(value) && (" "+clean(line)+" ").includes(" "+clean(value)+" ");
-  const locationsIn = line => catalog.locations.filter(row => contains(line,row.name) || row.aliases.some(alias=>contains(line,alias))).map(row=>row.name);
+  const locationsIn = line => catalog.locations.filter(row => contains(line,row.name) || contains(line,row.name.replace(/^[A-Z]{3}-L\d+\s+/,"")) || row.aliases.some(alias=>contains(line,alias))).map(row=>row.name);
   const unique = values => [...new Set(values)];
+  text=text.replace(/(\d)\s*[I|\[\]]?\s*S[CE]{1,2}U\b/gi,"$1 SCU");
   const locations = locationsIn(text);
   const pickup = [], dropoff = [];
   // A merged OCR line may contain both instructions.
@@ -33,7 +34,7 @@ export function readContract(text, catalog) {
   const totals = amounts(delivery);
   const progress = numbers(text,/\b[\dOo]+\s*\/\s*(\d+(?:[, ]\d{3})*)\s*SCU\b/gi);
   return {locations,pickup:unique(pickup),dropoff:unique(dropoff),commodities,
-    scu:totals.length?totals:progress.length?progress:amounts(text),
+    scu:progress.length?progress:totals.length?totals:amounts(text),
     rewards:numbers(text,/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
 }
 
@@ -43,34 +44,57 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
   const parts=objectives.replace(/\s+/g," ").split(/(?=\b(?:deliver|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
     .filter(line=>/^(deliver|collect|retrieve|pick\s*up|drop\s*off)\b/i.test(line));
   const deliveries=[],collections=[];
-  for(const part of parts){
+  for(const [index,part] of parts.entries()){
     const isDelivery=/^(deliver|drop\s*off)/i.test(part);
     const match=readContract(part,catalog);
     const locations=isDelivery?match.dropoff:match.pickup;
     if(locations.length!==1||match.commodities.length>1)return null;
-    const row={commodity:match.commodities[0],location:locations[0]};
+    const row={index,commodity:match.commodities[0],location:locations[0]};
     if(isDelivery){
       if(match.scu.length!==1||!(Number(match.scu[0])>0))return null;
       deliveries.push({...row,quantityScu:Number(match.scu[0])});
-    }else collections.push(row);
+    }else{
+      if(match.scu.length>1)return null;
+      collections.push({...row,amount:match.scu.length?Number(match.scu[0]):null});
+    }
   }
   if(!deliveries.length||!collections.length)return null;
-  const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes)\b/i);
-  const items=[];
-  for(const d of deliveries){
-    const origins=collections.filter(c=>!d.commodity||!c.commodity||c.commodity===d.commodity);
-    if(origins.length!==1)return null;
+  const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes|or\s+smaller)\b/i)
+    ||details.match(/container size of\s*(32|24|16|8|4|2|1)\s*SCU/i);
+  const items=[],splits=[];
+  // The parent objective comes first. A collection can also own several deliveries.
+  const deliveryFirst=deliveries[0].index===0;
+  for(const [i,d] of deliveries.entries()){
+    const candidates=deliveryFirst
+      ? collections.filter(c=>c.index>d.index&&c.index<(deliveries[i+1]?.index??Infinity))
+      : collections.filter(c=>c.index<d.index).slice(-1);
+    const compatible=c=>!d.commodity||!c.commodity||c.commodity===d.commodity;
+    const origins=candidates.length?candidates:collections.filter(compatible);
+    if(!origins.length||origins.some(c=>!compatible(c)||c.location===d.location))return null;
     const commodity=d.commodity||origins[0].commodity;
-    if(!commodity||origins[0].location===d.location)return null;
-    items.push({commodity,quantityScu:d.quantityScu,pickupLocation:origins[0].location,
-      dropoffLocation:d.location,boxLimit:Number(limit?.[1])||32});
+    if(!commodity||origins.some(c=>c.commodity&&c.commodity!==commodity))return null;
+    const pickups=[...new Set(origins.map(c=>c.location))];
+    if(pickups.length>1&&(!candidates.length||d.quantityScu<pickups.length))return null;
+    const start=items.length;
+    const amounts=pickups.map(place=>origins.find(c=>c.location===place).amount);
+    const missing=amounts.filter(n=>n===null).length;
+    const remainder=d.quantityScu-amounts.reduce((sum,n)=>sum+(n??0),0);
+    if(pickups.length>1&&(!missing&&remainder!==0||remainder<missing))return null;
+    for(const [j,pickupLocation] of pickups.entries()){
+      items.push({commodity,quantityScu:pickups.length===1?d.quantityScu:(amounts[j]??(missing===1?remainder:null)),pickupLocation,
+        dropoffLocation:d.location,boxLimit:Number(limit?.[1])||32});
+    }
+    if(missing>1){
+      const indices=amounts.flatMap((n,j)=>n===null?[start+j]:[]);
+      splits.push({indices,total:remainder});
+    }
   }
   if(collections.some(c=>!items.some(i=>i.pickupLocation===c.location&&(!c.commodity||i.commodity===c.commodity))))return null;
   const pickupLocation=items[0].pickupLocation;
   for(const item of items)if(item.pickupLocation===pickupLocation)item.pickupLocation="";
   const contractName=heading.replace(/\s+/g," ").trim();
   const amount=reward.match(/\bReward[^\n]*?\b(\d{1,3}(?:[.,]\d{3})+|\d{3,})\s*(?:a?UEC)?\s*$/im)?.[1]?.replace(/\D/g,"");
-  return {pickupLocation,items,contractName:/\bHaul\b/i.test(contractName)?contractName:"",
+  return {pickupLocation,items,splits,contractName:/\bHaul\b/i.test(contractName)?contractName:"",
     rank:contractName.match(/^([A-Za-z ]+) Rank\b/i)?.[1]||"",
     issuer:reward.match(/Contracted By\s+([^\n]+)/i)?.[1]?.trim()||"",rewardAuec:amount||""};
 }
@@ -139,6 +163,47 @@ async function startWorker() {
   return w;
 }
 
+function renderSplits(panel,draft,onApply){
+  const apply=document.createElement("button");
+  apply.textContent="Apply "+draft.items.length+" cargo lines";
+  apply.onclick=onApply;
+  const refresh=()=>{apply.disabled=draft.items.some(row=>!Number.isInteger(row.quantityScu)||row.quantityScu<1)};
+  for(const row of draft.items.filter((_,i)=>!draft.splits.some(group=>group.indices.includes(i)))){
+    const line=document.createElement("div");
+    line.textContent=(row.pickupLocation||draft.pickupLocation)+" → "+row.dropoffLocation+" · "+row.quantityScu+" SCU "+row.commodity;
+    panel.append(line);
+  }
+  for(const {indices,total} of draft.splits){
+    const rows=indices.map(index=>draft.items[index]);
+    const count=rows.length;
+    const title=document.createElement("strong");
+    title.textContent=rows[0].commodity+" · "+total+" SCU → "+rows[0].dropoffLocation;
+    panel.append(title);
+    const inputs=rows.map(row=>{
+      const label=document.createElement("label"),input=document.createElement("input");
+      label.textContent=(row.pickupLocation||draft.pickupLocation)+" · SCU";
+      input.type="number";input.min=1;input.max=total-count+1;
+      input.value=row.quantityScu??"";
+      label.append(input);panel.append(label);
+      return input;
+    });
+    let auto=count-1;
+    inputs.forEach((input,index)=>{
+      input.oninput=()=>{
+        if(index===auto)auto=inputs.findIndex((other,i)=>i!==index&&!other.value);
+        if(auto<0)auto=index===0?count-1:0;
+        const values=inputs.filter((_,i)=>i!==auto).map(field=>field.valueAsNumber);
+        const rest=total-values.reduce((a,b)=>a+b,0);
+        inputs[auto].value=rest>0&&Number.isInteger(rest)?rest:"";
+        rows.forEach((row,i)=>row.quantityScu=inputs[i].valueAsNumber||null);
+        refresh();
+      };
+    });
+  }
+  refresh();
+  panel.append(apply);
+}
+
 export function bindCapture(catalog, file, applyDraft) {
   const panel = document.querySelector(".capture");
   if (!panel) return clearCapture();
@@ -160,6 +225,11 @@ export function bindCapture(catalog, file, applyDraft) {
     if (!capture.text) return;
     if(capture.draft){
       const job=capture,draft=job.draft;
+      if(draft.splits.length&&!job.applied){
+        status.textContent="Only totals are shown in-game. Enter SCU per pickup. The last amount is calculated.";
+        renderSplits(suggestions,draft,()=>applyDraft(job,true));
+        return;
+      }
       for(const row of draft.items){
         const line=document.createElement("div");
         line.textContent=(row.pickupLocation||draft.pickupLocation)+" → "+row.dropoffLocation+" · "+row.quantityScu+" SCU "+row.commodity;
@@ -180,7 +250,7 @@ export function bindCapture(catalog, file, applyDraft) {
     ].filter(([,values])=>values.length===1);
     if(fields.length){
       const fill=document.createElement("button");
-      fill.textContent="Apply "+fields.length+" matches";
+      fill.textContent="Apply "+fields.length+(fields.length===1?" match":" matches");
       fill.onclick=()=>{
         for(const [name,[value]] of fields){
           const field=[...document.querySelectorAll(`#contract-form [name="${name}"]`)].at(-1);
@@ -238,7 +308,7 @@ export function bindCapture(catalog, file, applyDraft) {
       job.objectives=board?.objectives;
       job.draft=objectiveDraft(board||{objectives:job.text},catalog);
       job.message=job.text?"Check the recognized values before saving.":"No text found. Try a closer crop.";
-      if(job.draft&&applyDraft)applyDraft(job,false);
+      if(job.draft&&!job.draft.splits.length&&applyDraft)applyDraft(job,false);
     } catch {
       job.message = "Scanner unavailable. Use the preview or paste a smaller crop.";
       if (job === capture) worker = undefined;
