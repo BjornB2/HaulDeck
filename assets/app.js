@@ -1,8 +1,9 @@
+import {exampleContracts} from "./example.js?v=54";
 import {initLink,openLink} from "./link.js?v=51";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=51";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=51";
-import {mapPanel, bindMap, shipControls} from "./map.js?v=53";
+import {mapPanel, bindMap, shipControls} from "./map.js?v=54";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=52";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -303,7 +304,7 @@ function renderHome() {
   const sessions = state.data.sessions.filter((session) => state.showArchived || session.status === "active");
   return `
     ${homeHero()}
-    <button data-demo class="secondary">Explore a sample Ironclad run →</button>
+    <button data-demo class="secondary">Explore an Ironclad run · 2 pickups → 3 deliveries</button>
     ${earnings(state.data.sessions)}
     <section class="toolbar">
       <label class="toggle"><input type="checkbox" data-action="toggle-archived" ${state.showArchived ? "checked" : ""}><span>Show archived</span></label>
@@ -1959,8 +1960,12 @@ function bindTools(){
   click("#hd-menu [data-close]",()=>menu.close());
   click("[data-cockpit]",()=>{document.body.classList.toggle("cockpit");render()});
   click("[data-demo]",async()=>{
-    const s={...createSession(),name:"Ironclad · training run",ship:"Drake Ironclad",shipCapacityScu:2200,beam:"Ship tractor",spacing:"Balanced",startLocation:"Levski",demo:true,
-      contracts:["Area18","Orison","Port Tressler"].map((dropoffLocation,index)=>createContract({contractName:"Practice "+(index+1),pickupLocation:"Levski",items:[{quantityScu:[96,192,320][index],dropoffLocation,commodity:["Copper","Agricium","Carbon"][index]}]}))};
+    const s = {
+      ...createSession(), name:"Ironclad · Nyx to Stanton", demo:true,
+      ship:"Drake Ironclad", shipCapacityScu:capacity("Drake Ironclad"), openAccess:false,
+      beam:"Ship tractor", spacing:"Balanced", startLocation:"Levski",
+      contracts:exampleContracts.map(createContract),
+    };
     await persist({...state.data,sessions:[s,...state.data.sessions]});
     state.activeLocation="";
     state.screen={name:"dashboard",sessionId:s.id};

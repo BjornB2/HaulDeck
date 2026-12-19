@@ -98,6 +98,7 @@ export function draw(plan,s,mode,layer,rot) {
 
 function manifest(s,p) {
   const list=[];
+  const origins = new Map(s.contracts.flatMap(c=>c.items.map(i=>[i.id,i.pickupLocation||c.pickupLocation])));
   for(const phase of ["next","later","loaded"]) {
     const groups=p.items.filter(i=>i[phase]).sort((a,b)=>phase==="loaded"?a.order-b.order:b.order-a.order);
     if(!groups.length)continue;
@@ -110,7 +111,7 @@ function manifest(s,p) {
       for(const b of boxes)tally.set(b.size,(tally.get(b.size)||0)+1);
       const summary=Array.from(tally,([size,n])=>n+" × "+size).join(" · ");
       list.push(`<details data-mark="${zone.sortOrder}" style="--cargo:${zone.color}"><summary>
-        <b>${zone.sortOrder+1}</b><span>${esc(i.name)} <small>${esc(i.commodity)} · ${i[phase]} SCU · ${[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ")}</small></span>
+        <b>${zone.sortOrder+1}</b><span>${esc(i.name)}<small>From ${esc(origins.get(i.id))}</small><small>${esc(i.commodity)} · ${i[phase]} SCU · ${[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ")}</small></span>
         <em>${Number.isFinite(i.order)?"Stop "+i.order:"Check"}</em></summary>
         <p>${summary || "No available space"} ${summary?"SCU":""}</p>
         ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>`);

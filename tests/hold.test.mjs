@@ -105,3 +105,23 @@ test("Loading arrow follows the selected ramp and rotates with the grid",()=>{
   for(const name of ["MISC Hull A","RSI Constellation Taurus"])
     assert.doesNotMatch(view(name,false,"Deck",0),/cargo entry/);
 });
+
+import {exampleContracts} from "../assets/example.js";
+test("Ironclad example collects at two stops and completes all three deliveries",()=>{
+  const s=run("Drake Ironclad",[]);
+  s.contracts=exampleContracts.map((c,k)=>({...c,items:c.items.map((i,j)=>({
+    ...i,id:k+"-"+j,loadedScu:0,unloadedScu:0,
+  }))}));
+  const session=assignSections(s,["#123456","#abcdef","#654321"]);
+  const route=()=>getRouteChecklist(session,{startLocation:"Levski",forceStartStop:true,
+    getLocationSystem:name=>["Levski","People's Service Station Delta"].includes(name)?"Nyx":"Stanton"});
+  const stops=route();
+  assert.deepEqual(stops.slice(0,2).map(v=>[v.name,v.loadScu]),[["Levski",288],["People's Service Station Delta",320]]);
+  assert.deepEqual(Object.fromEntries(stops.slice(2).map(v=>[v.name,v.unloadScu])),
+    {Area18:96,Orison:192,"Port Tressler":320});
+  const p=planHold(session,stops);
+  checkGeometry(p);
+  assert.equal(p.items.reduce((n,i)=>n+i.later,0),320);
+  assert.equal(p.missing,0);
+  assert.equal(stops.at(-1).onboardAfterScu,0);
+});
