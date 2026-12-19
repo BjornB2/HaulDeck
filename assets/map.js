@@ -1,4 +1,4 @@
-import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=51";
+import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=55";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -24,7 +24,7 @@ function position(bays) {
 function coords(b,box) {
   return `${b.label} · X${box.x+1} Y${box.y+1} Z${box.z+1}`;
 }
-export function draw(plan,s,mode,layer,rot) {
+export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   position(plan.bays);
   const iso=mode==="3D";
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -58,20 +58,37 @@ export function draw(plan,s,mode,layer,rot) {
   };
   const boxes=plan.boxes.filter(box=>layer<0 || (box.z<=layer && box.z+box.h>layer))
     .sort((a,b)=>a.z-b.z || depth(a)-depth(b));
-  const shapes=boxes.map(box=>{
+  const badges=new Map();
+  function shade(color,factor){
+    const rgb=color.slice(1).match(/../g).map(value=>Math.round(parseInt(value,16)*factor));
+    return "rgb("+rgb.join(",")+")";
+  }
+  const shapes=boxes.filter(box=>!currentOnly||box.phase!=="later").map(box=>{
     const b=plan.bays[box.bay],zone=s.zones.find(z=>z.destination===box.name);
-    const color=zone.color, x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
+    const factor=box.phase==="later" ? .45 : box.phase==="loaded" ? .78 : 1;
+    const color=shade(zone.color,factor), x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
     const z=box.z+box.h;
     const top=face(x,y,z,w,d),bottom=face(x,y,box.z,w,d);
     let sides="";
     if(iso) for(let i=0;i<4;i++){
       const j=(i+1)%4;
       if(Number(top[i].split(",")[0])>Number(top[j].split(",")[0]))
-        sides+=poly([bottom[i],bottom[j],top[j],top[i]],color,i%2?.54:.73);
+        sides+=poly([bottom[i],bottom[j],top[j],top[i]],shade(zone.color,factor*(i%2 ? .54 : .73)));
     }
-    const opacity=box.phase==="loaded"?1:box.phase==="later"?.36:.75;
-    const text=iso && w<1?"":label(x+w/2,y+d/2,z,zone.sortOrder+1,"#061623");
-    return `<g data-stack="${zone.sortOrder}" opacity="${opacity}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color)}${text}</g>`;
+    const key=box.bay+":"+zone.sortOrder;
+    const center=point(x+w/2,y+d/2,z).split(",").map(Number);
+    const previous=badges.get(key);
+    if(!previous || z>previous.z)badges.set(key,{zone,z,centers:[center]});
+    else if(z===previous.z)previous.centers.push(center);
+    const rim=box.phase==="loaded"?"#b6f9ee":"#081626";
+    return `<g data-stack="${zone.sortOrder}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color,1,rim)}</g>`;
+  }).join("");
+  const radius=Math.max(9,Math.max(maxX-minX,maxY-minY)*.021);
+  const numbers=Array.from(badges.values(),({zone,centers})=>{
+    const avg=axis=>centers.reduce((sum,c)=>sum+c[axis],0)/centers.length;
+    return `<g data-stack="${zone.sortOrder}" pointer-events="none" transform="translate(${avg(0)} ${avg(1)})">
+      <circle r="${radius}" fill="#071521" stroke="${zone.color}" stroke-width="2"/>
+      <text fill="white" text-anchor="middle" dy=".35em" font-size="${radius*1.25}" font-weight="700">${zone.sortOrder+1}</text></g>`;
   }).join("");
   // Bay depth runs inward from the loading edge, including side-access modules.
   // Project the direction before drawing so the arrow stays legible at every angle.
@@ -83,9 +100,11 @@ export function draw(plan,s,mode,layer,rot) {
     const edge=s.reverse?Math.max(...row.map(b=>b.d)):0;
     const sign=s.reverse?-1:1;
     const size=Math.max(26,Math.max(maxX-minX,maxY-minY)*.095);
-    const [u,v]=point(x,edge-sign*(s.reverse ? 0.45 : 1.35)).split(",").map(Number);
+    const [u,baseY]=point(x,edge-sign*(s.reverse ? 0.45 : 1.35)).split(",").map(Number);
     const [a,b]=point(x,edge+sign).split(",").map(Number);
-    const angle=Math.atan2(b-v,a-u)*180/Math.PI;
+    const angle=Math.atan2(b-baseY,a-u)*180/Math.PI;
+    const height=iso && b>baseY ? Math.max(...row.map(bay=>bay.h)) : 0;
+    const v=baseY-height*19;
     minX=Math.min(minX,u-size);maxX=Math.max(maxX,u+size);
     minY=Math.min(minY,v-size);maxY=Math.max(maxY,v+size);
     marker=`<g transform="translate(${u} ${v}) rotate(${angle}) scale(${size/40})" pointer-events="none">
@@ -93,7 +112,7 @@ export function draw(plan,s,mode,layer,rot) {
       <path d="M0 0 L-18 -12 V-5 H-40 V5 H-18 V12 Z" fill="#54ebd4" stroke="#04111c" stroke-width="2" stroke-linejoin="round"/>
     </g>`;
   }
-  return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view, ${entry} access">${base}${shapes}${marker}</svg>`;
+  return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view, ${entry} access">${base}${shapes}${numbers}${marker}</svg>`;
 }
 
 function manifest(s,p) {
@@ -139,17 +158,18 @@ export function mapPanel(s,stops) {
     ${notes.map(m=>`<p class="hold-note">${m}</p>`).join("")}
     <div class="hold-columns"><div class="hold-canvas">
       <div class="map-tools"><button data-mode="3D">3D</button><button data-mode="Deck">Top</button>
+      ${p.items.some(i=>i.later)?'<button data-now aria-pressed="false">Hide later pickups</button>':""}
       <button data-turn aria-label="Rotate 3D view">↻</button>
       <select aria-label="Visible height" data-layer><option value="-1">All layers</option>${Array.from({length:Math.max(...p.bays.map(b=>b.h))},(_,i)=>`<option value="${i}">Layer ${i+1}</option>`).join("")}</select>
       ${s.ship.includes("Hercules")?`<button data-flip>Use ${s.reverse?"rear":"front"} ramp</button>`:""}</div>
       <div class="map-view"></div>
-      <p class="map-key">Solid · aboard &nbsp; / &nbsp; Tint · planned &nbsp; / &nbsp; Amber floor · difficult reach</p>
+      <p class="map-key">Bright · load now &nbsp; / &nbsp; Muted · later &nbsp; / &nbsp; Light rim · aboard &nbsp; / &nbsp; Amber floor · difficult reach</p>
       <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
     </div><div class="manifest">${manifest(s,p)}</div></div>
     <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?"The teal arrow points into the hold. ":""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
   </section>`;
 }
-let mode="3D", layer=-1, rotation=0;
+let mode="3D", layer=-1, rotation=1;
 export function bindMap(s,stops) {
   const panel=document.querySelector(".hold");
   if(!panel)return;
@@ -158,8 +178,16 @@ export function bindMap(s,stops) {
   const select=panel.querySelector("[data-layer]");
   if(layer>=select.options.length-1)layer=-1;
   select.value=String(layer);
+  const now=panel.querySelector("[data-now]");
+  let currentOnly=false;
+  if(now)now.onclick=()=>{
+    currentOnly=!currentOnly;
+    now.textContent=currentOnly?"Show later pickups":"Hide later pickups";
+    now.setAttribute("aria-pressed",String(currentOnly));
+    paint();
+  };
   function paint() {
-    view.innerHTML=draw(plan,s,mode,layer,mode==="3D"?rotation:0);
+    view.innerHTML=draw(plan,s,mode,layer,mode==="3D"?rotation:0,currentOnly);
     panel.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(mode===b.dataset.mode)));
   }
   select.onchange=()=>{layer=Number(select.value);paint()};

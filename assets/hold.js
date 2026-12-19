@@ -108,7 +108,7 @@ function wave(session, stops) {
   return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order || b.quantityScu-a.quantityScu);
 }
 
-function pack(session, items, gap) {
+function pack(session, items, gap, compact=false) {
   const [entry,grids]=ships[session.ship];
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
@@ -159,10 +159,14 @@ function pack(session, items, gap) {
   function find(item,n,phase) {
     for(const bay of sequence) {
       const {w:W,d:D,h:H,index}=bay;
+      // Try a shallow last row to avoid leaving thin strips for the next destination.
+      const edge=session.reverse?D-1:0;
+      const shallow=compact && n<=32 && W>=4 && H>=2 &&
+        bay.cells.slice((H-1)*W*D+edge*W,(H-1)*W*D+edge*W+W).every(c=>c?.name===item.name);
       for(const [size,a,b,h] of crates) {
         if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
         for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
-          if(w>W||d>D) continue;
+          if(w>W||d>D||(shallow && d>2)) continue;
           for(let t=0;t<=D-d;t++) for(let z=0;z<=H-h;z++) for(let x=0;x<=W-w;x++) {
             const y=session.reverse?D-d-t:t;
             if(fits(bay,x,y,z,w,d,item,phase)) return {bay:index,x,y,z,w,d,h,size};
@@ -204,9 +208,17 @@ export function planHold(session,stops) {
   if(cached?.stops===stops)return cached.result;
   const items=wave(session,stops);
   const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
-  let plan=pack(session,items,preferred);
+  function layout(gap) {
+    const regular=pack(session,items,gap);
+    if(regular.boxes.length>250 || new Set(items.map(i=>i.name)).size<2) return regular;
+    const compact=pack(session,items,gap,true);
+    if(compact.missing<=regular.missing && compact.hard<=regular.hard &&
+      Number(compact.blocked)<=Number(regular.blocked) && compact.boxes.length<regular.boxes.length) return compact;
+    return regular;
+  }
+  let plan=layout(preferred);
   for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked);gap--) {
-    const alt=pack(session,items,gap);
+    const alt=layout(gap);
     const score=p=>p.missing*100000+Number(p.blocked)*10000+(session.spacing==="Comfort"?0:p.hard);
     if(score(alt)<score(plan)) plan=alt;
   }

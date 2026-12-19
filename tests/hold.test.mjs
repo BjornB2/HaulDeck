@@ -124,4 +124,12 @@ test("Ironclad example collects at two stops and completes all three deliveries"
   assert.equal(p.items.reduce((n,i)=>n+i.later,0),320);
   assert.equal(p.missing,0);
   assert.equal(stops.at(-1).onboardAfterScu,0);
+  assert.equal(p.boxes.length,20);
+  assert.deepEqual(p.boxes.filter(box=>box.name==="Orison").map(b=>b.size),Array(6).fill(32));
+  const all=draw(p,session,"3D",-1,0);
+  const now=draw(p,session,"3D",-1,0,true);
+  assert.equal(all.match(/<circle /g).length,3);
+  assert.equal(now.match(/<circle /g).length,2);
+  assert.doesNotMatch(now,/· later<\/title>/);
+  assert.match(all,/· later<\/title>/);
 });
