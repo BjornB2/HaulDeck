@@ -108,7 +108,7 @@ function wave(session, stops) {
   return items.filter(i=>i.loaded+i.next+i.later).sort((a,b)=>a.order-b.order || b.quantityScu-a.quantityScu);
 }
 
-function pack(session, items, gap, compact=false) {
+function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
   const [entry,grids]=ships[session.ship];
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
@@ -156,21 +156,23 @@ function pack(session, items, gap, compact=false) {
     }
     return true;
   }
+  // Compare sizes across equally accessible bays before filling narrow gaps.
+  const choices=sequence.flatMap(bay=>crates.map(crate=>({bay,crate})));
+  if(largeFirst)choices.sort((a,b)=>Number(a.bay.max===1)-Number(b.bay.max===1) ||
+    Number(a.bay.hard)-Number(b.bay.hard) || b.crate[0]-a.crate[0]);
   function find(item,n,phase) {
-    for(const bay of sequence) {
+    for(const {bay,crate:[size,a,b,h]} of choices) {
       const {w:W,d:D,h:H,index}=bay;
       // Try a shallow last row to avoid leaving thin strips for the next destination.
       const edge=session.reverse?D-1:0;
-      const shallow=compact && n<=32 && W>=4 && H>=2 &&
+      const shallow=n<=shallowLimit && W>=4 && H>=2 &&
         bay.cells.slice((H-1)*W*D+edge*W,(H-1)*W*D+edge*W+W).every(c=>c?.name===item.name);
-      for(const [size,a,b,h] of crates) {
-        if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
-        for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
-          if(w>W||d>D||(shallow && d>2)) continue;
-          for(let t=0;t<=D-d;t++) for(let z=0;z<=H-h;z++) for(let x=0;x<=W-w;x++) {
-            const y=session.reverse?D-d-t:t;
-            if(fits(bay,x,y,z,w,d,item,phase)) return {bay:index,x,y,z,w,d,h,size};
-          }
+      if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
+      for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
+        if(w>W||d>D||(shallow && d>2)) continue;
+        for(let t=0;t<=D-d;t++) for(let z=0;z<=H-h;z++) for(let x=0;x<=W-w;x++) {
+          const y=session.reverse?D-d-t:t;
+          if(fits(bay,x,y,z,w,d,item,phase)) return {bay:index,x,y,z,w,d,h,size};
         }
       }
     }
@@ -209,18 +211,31 @@ export function planHold(session,stops) {
   const items=wave(session,stops);
   const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
   function layout(gap) {
-    const regular=pack(session,items,gap);
-    if(regular.boxes.length>250 || new Set(items.map(i=>i.name)).size<2) return regular;
-    const compact=pack(session,items,gap,true);
-    if(compact.missing<=regular.missing && compact.hard<=regular.hard &&
-      Number(compact.blocked)<=Number(regular.blocked) && compact.boxes.length<regular.boxes.length) return compact;
-    return regular;
+    let best=pack(session,items,gap);
+    const compare=other=>{
+      if(other.missing>best.missing || other.hard>best.hard || (other.blocked&&!best.blocked))return;
+      if(other.missing<best.missing || other.boxes.length<best.boxes.length)best=other;
+    };
+    if(best.boxes.length<=250 && new Set(items.map(i=>i.name)).size>1)
+      compare(pack(session,items,gap,32));
+    if(best.bays.length>1 && best.boxes.some(b=>b.phase!=="loaded"&&b.size<32)){
+      compare(pack(session,items,gap,0,true));
+      for(const limit of [96,192,288]){
+        if(!best.boxes.some(b=>b.phase!=="loaded"&&b.size<=2))break;
+        compare(pack(session,items,gap,limit));
+      }
+    }
+    return best;
   }
+  // Balanced may give up one gap if it avoids a run of tiny filler crates.
+  const fragmented=p=>session.spacing==="Balanced" &&
+    p.boxes.filter(b=>b.phase!=="loaded"&&b.size<=2).length>=6;
   let plan=layout(preferred);
-  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked);gap--) {
+  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || fragmented(plan));gap--) {
     const alt=layout(gap);
     const score=p=>p.missing*100000+Number(p.blocked)*10000+(session.spacing==="Comfort"?0:p.hard);
-    if(score(alt)<score(plan)) plan=alt;
+    if(score(alt)<score(plan) || (fragmented(plan) && score(alt)===score(plan) &&
+      alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
   const result={...plan,preferred};
   planCache.set(session,{stops,result});

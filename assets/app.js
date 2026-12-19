@@ -1,10 +1,10 @@
 import {exampleContracts} from "./example.js?v=57";
 import {initLink,openLink} from "./link.js?v=51";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=55";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=55";
-import {visit} from "./stop.js?v=57";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=58";
+import {readBackup} from "./backup.js?v=60";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";
+import {visit} from "./stop.js?v=60";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=60";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=52";
 import { freightRows, handIn } from "./freight.js?v=51";

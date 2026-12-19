@@ -1,4 +1,4 @@
-import {planHold, cargo} from "./hold.js?v=55";
+import {planHold, cargo} from "./hold.js?v=60";
 
 // A visit is scoped to the selected location even once the planner advances.
 export function visit(s,stops,location) {

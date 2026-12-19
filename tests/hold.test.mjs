@@ -225,3 +225,36 @@ test("Both Orison piles carry stack 2 at the Ironclad delivery",()=>{
     assert.equal(draw(remaining,copy,"3D",-1,1).match(/>2<\/text>/g)?.length,1);
   }
 });
+
+test("Ironclad avoids strips of tiny crates without giving up the gap",()=>{
+  for(const n of [352,448,512]){
+    const s=run("Drake Ironclad",[n,192,96]);
+    const stops=[{loads:s.contracts[0].items.map(i=>({id:i.id,amount:i.quantityScu}))},
+      ...s.contracts[0].items.map((i,k)=>({name:i.dropoffLocation,sequence:k+2,unloadScu:i.quantityScu}))];
+    const p=planHold(s,stops);
+    checkGeometry(p);
+    assert.equal(p.missing+p.hard,0);
+    assert.equal(p.blocked,false);
+    assert.ok(p.boxes.every(b=>b.size>2));
+    if(n===352){
+      assert.equal(p.gap,1);
+      assert.ok(p.boxes.length<=21);
+      assert.ok(p.boxes.every(b=>b.size>=16));
+    }
+  }
+});
+
+test("Foreground crates cover the rear wall and hidden badges stay off other cargo",()=>{
+  const s=run("Drake Ironclad",[4,4]);
+  const p=plan(s);
+  // From rotation 0 the viewer looks towards decreasing x and y.
+  const box=(index,x,y,z,w,d,h)=>({id:"line"+index,name:"Stop "+index,bay:1,x,y,z,w,d,h,size:w*d*h,phase:"next"});
+  p.boxes=[box(0,0,0,0,1,1,1),box(1,1,1,0,2,2,2),box(1,1,1,2,2,2,2)];
+  const svg=draw(p,s,"3D",-1,0);
+  assert.doesNotMatch(svg,/>1<\/text>/);
+  assert.match(svg,/>2<\/text>/);
+  assert.match(draw(p,s,"Deck",-1,0),/>1<\/text>/);
+  p.boxes=[box(0,0,0,1,2,2,1),box(1,2,2,0,2,2,2)];
+  const turned=draw(p,s,"3D",-1,0);
+  assert.ok(turned.indexOf('data-line="line0"')<turned.indexOf('data-line="line1"'));
+});

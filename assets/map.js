@@ -1,5 +1,5 @@
-import {localPlan, visit, timeline, previewStep} from "./stop.js?v=57";
-import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=55";
+import {localPlan, visit, timeline, previewStep} from "./stop.js?v=60";
+import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=60";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -56,10 +56,43 @@ function stackBadges(boxes,bays) {
       let x=mean(0),y=mean(1);
       const distance=([u,v])=>(u-x)**2+(v-y)**2;
       if(!top.some(c=>distance(c)<=.5))[x,y]=top.reduce((a,b)=>distance(a)<distance(b)?a:b);
-      badges.push({name,x:bay.left+x+.5,y:bay.top+y+.5,z});
+      const positions=[[x,y],...top.sort((a,b)=>distance(a)-distance(b))];
+      badges.push({name,positions:positions.map(([u,v])=>[bay.left+u+.5,bay.top+v+.5,z])});
     }
   }
   return badges;
+}
+
+// Rotate the bounds into camera space. The projected axes are x-y,
+// x-z and y-z (z scaled for the vertical pitch). Only boxes overlapping
+// on all three projections need a back-to-front ordering constraint.
+function painterOrder(boxes,bays,rot) {
+  const nodes=boxes.map(box=>{
+    const bay=bays[box.bay];
+    let x=bay.left+box.x,y=bay.top+box.y,w=box.w,d=box.d;
+    for(let i=0;i<rot;i++)[x,y,w,d]=[-y-d,x,d,w];
+    const z=box.z*19/18,Z=(box.z+box.h)*19/18,X=x+w,Y=y+d;
+    return {box,x,X,y,Y,z,Z,left:x-Y,right:X-y,behind:[]};
+  }).sort((a,b)=>a.left-b.left);
+  for(let i=0;i<nodes.length;i++){
+    const a=nodes[i];
+    for(let j=i+1;j<nodes.length && nodes[j].left<a.right;j++){
+      const b=nodes[j];
+      if(a.X-a.z<=b.x-b.Z || b.X-b.z<=a.x-a.Z ||
+         a.Y-a.z<=b.y-b.Z || b.Y-b.z<=a.y-a.Z)continue;
+      if(a.X<=b.x||a.Y<=b.y||a.Z<=b.z)b.behind.push(a);
+      else a.behind.push(b);
+    }
+  }
+  const ordered=[];
+  function paint(node){
+    if(node.seen)return;
+    node.seen=true;
+    node.behind.forEach(paint);
+    ordered.push(node.box);
+  }
+  nodes.forEach(paint);
+  return ordered;
 }
 
 export function draw(plan,s,mode,layer,rot,currentOnly=false) {
@@ -88,15 +121,25 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     }
     return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
   }).join("");
-  const depth=box=>{
-    const b=plan.bays[box.bay];
-    let x=b.left+box.x+box.w/2,y=b.top+box.y+box.d/2;
-    for(let i=0;i<rot;i++) [x,y]=[-y,x];
-    return x+y;
-  };
-  const boxes=plan.boxes.filter(box=>layer<0 || (box.z<=layer && box.z+box.h>layer))
-    .sort((a,b)=>a.z-b.z || depth(a)-depth(b));
-  const visible=boxes.filter(box=>!currentOnly||box.phase!=="later");
+  const boxes=plan.boxes.filter(box=>(layer<0 || (box.z<=layer && box.z+box.h>layer)) &&
+    (!currentOnly||box.phase!=="later"));
+  const visible=iso?painterOrder(boxes,plan.bays,rot):boxes.sort((a,b)=>a.z-b.z);
+  const surfaces=[];
+  function record(box,points){
+    const corners=points.map(p=>p.split(",").map(Number));
+    surfaces.push({box,corners});
+    return points;
+  }
+  function owner(x,y){
+    for(let i=surfaces.length-1;i>=0;i--){
+      const {box,corners}=surfaces[i];
+      const [[a,b],[c,d],,[e,f]]=corners;
+      const det=(c-a)*(f-b)-(d-b)*(e-a);
+      const u=((x-a)*(f-b)-(y-b)*(e-a))/det;
+      const v=((y-b)*(c-a)-(x-a)*(d-b))/det;
+      if(u>=0&&u<=1&&v>=0&&v<=1)return box;
+    }
+  }
   function shade(color,factor){
     const rgb=color.slice(1).match(/../g).map(value=>Math.round(parseInt(value,16)*factor));
     return "rgb("+rgb.join(",")+")";
@@ -111,15 +154,26 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     if(iso) for(let i=0;i<4;i++){
       const j=(i+1)%4;
       if(Number(top[i].split(",")[0])>Number(top[j].split(",")[0]))
-        sides+=poly([bottom[i],bottom[j],top[j],top[i]],shade(box.context?"#617989":zone.color,factor*(i%2 ? .54 : .73)));
+        sides+=poly(record(box,[bottom[i],bottom[j],top[j],top[i]]),shade(box.context?"#617989":zone.color,factor*(i%2 ? .54 : .73)));
     }
     const rim=box.context?"#142638":box.phase==="loaded"?"#b6f9ee":"#081626";
-    return `<g data-stack="${zone.sortOrder}" data-line="${esc(box.id)}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color,1,rim)}</g>`;
+    return `<g data-stack="${zone.sortOrder}" data-line="${esc(box.id)}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(record(box,top),color,1,rim)}</g>`;
   }).join("");
   const radius=Math.max(9,Math.max(maxX-minX,maxY-minY)*.021);
-  const numbers=stackBadges(visible,plan.bays).map(({name,x,y,z})=>{
+  const used=[];
+  const numbers=stackBadges(visible,plan.bays).map(({name,positions})=>{
+    // Move a hidden badge onto exposed cargo instead of a foreground stack.
+    const candidates=positions.map(pos=>point(...pos).split(",").map(Number));
+    const matches=(x,y)=>{
+      const box=owner(x,y);
+      return box && !box.context && box.name===name;
+    };
+    const exposed=candidates.filter(([x,y])=>matches(x,y)&&used.every(([u,v])=>Math.hypot(u-x,v-y)>2*radius));
+    if(!exposed.length)return "";
+    const anchor=exposed.find(([x,y])=>matches(x-radius,y)&&matches(x+radius,y)&&matches(x,y-radius)&&matches(x,y+radius))||exposed[0];
+    used.push(anchor);
     const zone=s.zones.find(zone=>zone.destination===name);
-    return `<g data-stack="${zone.sortOrder}" pointer-events="none" transform="translate(${point(x,y,z)})">
+    return `<g data-stack="${zone.sortOrder}" pointer-events="none" transform="translate(${anchor.join(",")})">
       <circle r="${radius}" fill="#071521" stroke="${zone.color}" stroke-width="2"/>
       <text fill="white" text-anchor="middle" dy=".35em" font-size="${radius*1.25}" font-weight="700">${zone.sortOrder+1}</text></g>`;
   }).join("");
@@ -174,7 +228,7 @@ function manifest(s,p,actions) {
       list.push(`${actions?'<div class="task-line">':""}<details data-mark="${zone.sortOrder}" data-line="${esc(i.id)}" style="--cargo:${zone.color}"><summary>
         <b>${zone.sortOrder+1}</b><span>${title}<small>${subtitle}</small><small>${work?"Stack "+(zone.sortOrder+1):esc(i.commodity)} · Bay ${bays||"unplaced"}</small></span>
         <em>${work?amount+" SCU":amount+" SCU · Unload "+(Number.isFinite(i.order)?"at stop "+i.order:"pending")}</em></summary>
-        <p>${summary || "No available space"} ${summary?"SCU":""}</p>
+        <p>${summary?"Estimate · ":""}${summary || "No available space"} ${summary?"SCU":""}</p>
         ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>
         ${actions?actions.button(i,amount)+"</div>":""}`);
     }
@@ -212,7 +266,7 @@ export function mapPanel(s,stops,location="",actions=null) {
       <p class="map-key">${work?"Colour · "+(work.unloadScu?"unload":"load")+" here &nbsp; / &nbsp; Grey · leave aboard":"Bright · load now &nbsp; / &nbsp; Muted · later &nbsp; / &nbsp; Light rim · aboard"} &nbsp; / &nbsp; Amber floor · difficult reach</p>
       <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
     </div><div class="manifest">${manifest(s,p,actions)}${actions?.extras||""}</div></div>
-    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?(work?.phase==="unload"?"Orange arrow · unload out of the hold. ":"Teal arrow · load into the hold. "):""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
+    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated crates · Check elevator • ${["Front","Rear","Side"].includes(p.entry)?(work?.phase==="unload"?"Orange arrow · unload out of the hold. ":"Teal arrow · load into the hold. "):""}X across, Y from top, Z up.</small>
   </section>`;
 }
 export const entryRotation = s => s.reverse ? 3 : 1;
