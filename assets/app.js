@@ -4,7 +4,7 @@ import {readBackup} from "./backup.js?v=51";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=51";
 import {mapPanel, bindMap, shipControls} from "./map.js?v=51";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=51";
+import { capturePanel, bindCapture } from "./capture.js?v=52";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -278,7 +278,7 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck 2.1 · SC 5.0</p>
+        <p class="eyebrow">HaulDeck 2.1.1 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
       <nav class="deck-tools">
@@ -898,7 +898,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.1.0",
+    appVersion: "hauldeck-2.1.1",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

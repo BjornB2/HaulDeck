@@ -55,3 +55,17 @@ test("App shell includes every versioned import and the bundled OCR assets",()=>
   for(const [,path] of readFileSync("assets/app.js","utf8").matchAll(/from "\.\/(.*)"/g)) assert.ok(shell.includes("./assets/"+path));
   assert.equal(shell.filter(p=>p.includes("/ocr/")).length,4);
 });
+
+test("4.10 delivery beats the scanner's own default quantity",()=>{
+  const text="Collect Waste from HUR-L4 Melodic Fields Station.\nDeliver 0/7 SCU to Everus Harbor.\nCheck the draft. Existing values were kept, except the default 1 SCU.";
+  const result=readContract(text,catalog);
+  assert.deepEqual(result.scu,["7"]);
+  assert.deepEqual(result.pickup,["HUR-L4 Melodic Fields Station"]);
+  assert.deepEqual(result.dropoff,["Everus Harbor"]);
+  assert.deepEqual(result.commodities,["Waste"]);
+});
+test("Partial delivery uses total, distinct objectives stay ambiguous",()=>{
+  const text="Collect Waste from Levski. Deliver 3 / 7 SCU to Everus Harbor";
+  assert.deepEqual(readContract(text,catalog).scu,["7"]);
+  assert.deepEqual(readContract(text+"\nDeliver 0/1 SCU to Orison",catalog).scu,["7","1"]);
+});

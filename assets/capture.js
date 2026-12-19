@@ -3,13 +3,28 @@ let worker;
 
 export function readContract(text, catalog) {
   const clean = value => value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  const normalized = " " + clean(text) + " ";
-  const contains = value => clean(value) && normalized.includes(" " + clean(value) + " ");
-  const locations = catalog.locations.filter(row => contains(row.name) || row.aliases.some(contains)).map(row=>row.name);
-  const commodities = catalog.commodities.filter(contains);
-  const numbers = pattern => [...new Set([...text.matchAll(pattern)].map(m=>m[1].replace(/[,. ]/g,"")))];
-  return {locations, commodities, scu:numbers(/\b(\d+(?:[, ]\d{3})*)\s*SCU\b/gi),
-    rewards:numbers(/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
+  const contains = (line,value) => clean(value) && (" "+clean(line)+" ").includes(" "+clean(value)+" ");
+  const locationsIn = line => catalog.locations.filter(row => contains(line,row.name) || row.aliases.some(alias=>contains(line,alias))).map(row=>row.name);
+  const unique = values => [...new Set(values)];
+  const locations = locationsIn(text);
+  const pickup = [], dropoff = [];
+  // A merged OCR line may contain both instructions.
+  const instructions = text.split(/\r?\n|(?=\b(?:deliver(?:y)?|collect|retrieve|pick\s*up|drop\s*off)\b)/i);
+  for(const line of instructions) {
+    if(/\b(?:collect|from|retrieve|pick\s*up)\b/i.test(line)) pickup.push(...locationsIn(line));
+    if(/\b(?:deliver(?:y)?|to|drop\s*off)\b/i.test(line)) dropoff.push(...locationsIn(line));
+  }
+  const commodities = catalog.commodities.filter(value=>contains(text,value));
+  const numbers = (source,pattern) => unique([...source.matchAll(pattern)].map(m=>m[1].replace(/[,. ]/g,"")));
+  // The denominator is the contract quantity, even after a partial delivery.
+  // Prefer objective lines over crate sizes, page controls and other nearby text.
+  const amounts = source => numbers(source,/\b(\d+(?:[, ]\d{3})*)\s*SCU\b/gi);
+  const delivery = instructions.filter(line=>/\b(?:deliver(?:y)?|drop\s*off)\b/i.test(line)).join("\n");
+  const totals = amounts(delivery);
+  const progress = numbers(text,/\b[\dOo]+\s*\/\s*(\d+(?:[, ]\d{3})*)\s*SCU\b/gi);
+  return {locations,pickup:unique(pickup),dropoff:unique(dropoff),commodities,
+    scu:totals.length?totals:progress.length?progress:amounts(text),
+    rewards:numbers(text,/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
 }
 
 export function clearCapture() {
@@ -67,12 +82,9 @@ export function bindCapture(catalog, file) {
     if (!capture) return img.removeAttribute("src");
     img.src = capture.url;
     if (!capture.text) return;
-    const {locations, commodities, scu, rewards} = readContract(capture.text,catalog);
-    const matches=pattern=>[...new Set(capture.text.split(/\r?\n/).filter(line=>pattern.test(line))
-      .flatMap(line=>readContract(line,catalog).locations))];
+    const {locations,pickup,dropoff,commodities,scu,rewards} = readContract(capture.text,catalog);
     const fields=[
-      ["pickupLocation",matches(/\b(pick\s*up|collect|from|retrieve)\b/i)],
-      ["itemDropoffLocation",matches(/\b(deliver|delivery|to|drop\s*off)\b/i)],
+      ["pickupLocation",pickup],["itemDropoffLocation",dropoff],
       ["itemCommodity",commodities],["itemQuantityScu",scu],["rewardAuec",rewards],
     ].filter(([,values])=>values.length===1);
     if(fields.length){
@@ -83,7 +95,7 @@ export function bindCapture(catalog, file) {
           const field=[...document.querySelectorAll(`#contract-form [name="${name}"]`)].at(-1);
           if(!field.value || (name==="itemQuantityScu"&&field.value==="1"))field.value=value;
         }
-        status.textContent="Check the draft. Existing values were kept, except the default 1 SCU.";
+        status.textContent="Check the draft. Existing values were kept except the default quantity.";
       };
       suggestions.append(fill);
     }
@@ -103,8 +115,8 @@ export function bindCapture(catalog, file) {
       }
       suggestions.append(line);
     };
-    add("Pickup",locations,"pickupLocation");
-    add("Drop-off",locations,"itemDropoffLocation");
+    add("Pickup",pickup.length?pickup:locations,"pickupLocation");
+    add("Drop-off",dropoff.length?dropoff:locations,"itemDropoffLocation");
     add("Cargo",commodities,"itemCommodity");
     add("SCU",scu,"itemQuantityScu");
     add("aUEC",rewards,"rewardAuec");
