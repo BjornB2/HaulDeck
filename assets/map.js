@@ -24,7 +24,8 @@ function position(bays) {
 function coords(b,box) {
   return `${b.label} · X${box.x+1} Y${box.y+1} Z${box.z+1}`;
 }
-function draw(plan,s,mode,layer,rot) {
+export function draw(plan,s,mode,layer,rot) {
+  position(plan.bays);
   const iso=mode==="3D";
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   function point(x,y,z=0) {
@@ -72,7 +73,27 @@ function draw(plan,s,mode,layer,rot) {
     const text=iso && w<1?"":label(x+w/2,y+d/2,z,zone.sortOrder+1,"#061623");
     return `<g data-stack="${zone.sortOrder}" opacity="${opacity}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color)}${text}</g>`;
   }).join("");
-  return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view">${base}${shapes}</svg>`;
+  // Bay depth runs inward from the loading edge, including side-access modules.
+  // Project the direction before drawing so the arrow stays legible at every angle.
+  let marker="";
+  const entry=s.reverse?"Front":plan.entry;
+  if(["Front","Rear","Side"].includes(entry)){
+    const row=plan.bays.filter(b=>b.top===0);
+    const x=Math.max(...row.map(b=>b.left+b.w))/2;
+    const edge=s.reverse?Math.max(...row.map(b=>b.d)):0;
+    const sign=s.reverse?-1:1;
+    const size=Math.max(26,Math.max(maxX-minX,maxY-minY)*.095);
+    const [u,v]=point(x,edge-sign*(s.reverse ? 0.45 : 1.35)).split(",").map(Number);
+    const [a,b]=point(x,edge+sign).split(",").map(Number);
+    const angle=Math.atan2(b-v,a-u)*180/Math.PI;
+    minX=Math.min(minX,u-size);maxX=Math.max(maxX,u+size);
+    minY=Math.min(minY,v-size);maxY=Math.max(maxY,v+size);
+    marker=`<g transform="translate(${u} ${v}) rotate(${angle}) scale(${size/40})" pointer-events="none">
+      <title>${entry} cargo entry</title>
+      <path d="M0 0 L-18 -12 V-5 H-40 V5 H-18 V12 Z" fill="#54ebd4" stroke="#04111c" stroke-width="2" stroke-linejoin="round"/>
+    </g>`;
+  }
+  return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view, ${entry} access">${base}${shapes}${marker}</svg>`;
 }
 
 function manifest(s,p) {
@@ -124,7 +145,7 @@ export function mapPanel(s,stops) {
       <p class="map-key">Solid · aboard &nbsp; / &nbsp; Tint · planned &nbsp; / &nbsp; Amber floor · difficult reach</p>
       <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
     </div><div class="manifest">${manifest(s,p)}</div></div>
-    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • Top view starts at the ${p.entry==="Front"?"front":"rear / access edge"}. X across, Y away from the opening, Z up. Confirm dimensions in game.</small>
+    <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?"The teal arrow points into the hold. ":""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
   </section>`;
 }
 let mode="3D", layer=-1, rotation=0;
@@ -132,7 +153,6 @@ export function bindMap(s,stops) {
   const panel=document.querySelector(".hold");
   if(!panel)return;
   const plan=planHold(s,stops);
-  position(plan.bays);
   const view=panel.querySelector(".map-view");
   const select=panel.querySelector("[data-layer]");
   if(layer>=select.options.length-1)layer=-1;

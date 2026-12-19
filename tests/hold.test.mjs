@@ -89,3 +89,19 @@ test("More than four simultaneous destinations and largest crate preference",()=
   assert.equal(p.items.length,6);
   assert.equal(p.boxes.filter(b=>b.id==="line0").every(b=>b.size<=4),true);
 });
+
+import {draw} from "../assets/map.js";
+test("Loading arrow follows the selected ramp and rotates with the grid",()=>{
+  function view(ship,reverse,mode,rot) {
+    const s={...run(ship,[32]),reverse};
+    return draw(plan(s),s,mode,-1,rot);
+  }
+  const angle=svg=>Number(svg.match(/rotate\(([-.\d]+)\)/)[1]);
+  assert.equal(angle(view("Drake Ironclad",false,"Deck",0)),90);
+  assert.equal(angle(view("Crusader C2 Hercules",true,"Deck",0)),-90);
+  const angles=[0,1,2,3].map(rot=>angle(view("Drake Ironclad",false,"3D",rot)));
+  assert.equal(new Set(angles).size,4);
+  assert.ok(Math.abs(angles[0]-angles[2]-180)<1e-8);
+  for(const name of ["MISC Hull A","RSI Constellation Taurus"])
+    assert.doesNotMatch(view(name,false,"Deck",0),/cargo entry/);
+});
