@@ -1,3 +1,4 @@
+import {localPlan, visit, timeline, previewStep} from "./stop.js?v=57";
 import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=55";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
@@ -46,7 +47,7 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     for(let j=0;j<b.d;j++) for(let i=0;i<b.w;i++){
       const p=j*b.w+i;
       const color=b.hard?"#49372c":"#203748";
-      floor+=poly(face(b.left+i,b.top+j,0,1,1),b.margin[p].size&&!b.cells[p]?"#0b1720":color,1,"#112330");
+      floor+=poly(face(b.left+i,b.top+j,0,1,1),!plan.work&&b.margin[p].size&&!b.cells[p]?"#0b1720":color,1,"#112330");
     }
     return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
   }).join("");
@@ -65,22 +66,22 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   }
   const shapes=boxes.filter(box=>!currentOnly||box.phase!=="later").map(box=>{
     const b=plan.bays[box.bay],zone=s.zones.find(z=>z.destination===box.name);
-    const factor=box.phase==="later" ? .45 : box.phase==="loaded" ? .78 : 1;
-    const color=shade(zone.color,factor), x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
+    const factor=box.context ? .65 : box.phase==="later" ? .45 : box.phase==="loaded" ? .78 : 1;
+    const color=shade(box.context?"#617989":zone.color,factor), x=b.left+box.x+.04,y=b.top+box.y+.04,w=box.w-.08,d=box.d-.08;
     const z=box.z+box.h;
     const top=face(x,y,z,w,d),bottom=face(x,y,box.z,w,d);
     let sides="";
     if(iso) for(let i=0;i<4;i++){
       const j=(i+1)%4;
       if(Number(top[i].split(",")[0])>Number(top[j].split(",")[0]))
-        sides+=poly([bottom[i],bottom[j],top[j],top[i]],shade(zone.color,factor*(i%2 ? .54 : .73)));
+        sides+=poly([bottom[i],bottom[j],top[j],top[i]],shade(box.context?"#617989":zone.color,factor*(i%2 ? .54 : .73)));
     }
     const key=box.bay+":"+zone.sortOrder;
     const center=point(x+w/2,y+d/2,z).split(",").map(Number);
     const previous=badges.get(key);
-    if(!previous || z>previous.z)badges.set(key,{zone,z,centers:[center]});
-    else if(z===previous.z)previous.centers.push(center);
-    const rim=box.phase==="loaded"?"#b6f9ee":"#081626";
+    if(!box.context && (!previous || z>previous.z))badges.set(key,{zone,z,centers:[center]});
+    else if(!box.context && z===previous.z)previous.centers.push(center);
+    const rim=box.context?"#142638":box.phase==="loaded"?"#b6f9ee":"#081626";
     return `<g data-stack="${zone.sortOrder}"><title>${esc(box.name)} · ${box.size} SCU · ${coords(b,box)} · ${box.phase}</title>${sides}${poly(top,color,1,rim)}</g>`;
   }).join("");
   const radius=Math.max(9,Math.max(maxX-minX,maxY-minY)*.021);
@@ -118,53 +119,63 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
 function manifest(s,p) {
   const list=[];
   const origins = new Map(s.contracts.flatMap(c=>c.items.map(i=>[i.id,i.pickupLocation||c.pickupLocation])));
-  for(const phase of ["next","later","loaded"]) {
+  const work=p.work;
+  const unloading=work?.phase==="unload";
+  for(const phase of work?[unloading?"loaded":"next"]:["next","later","loaded"]) {
     const groups=p.items.filter(i=>i[phase]).sort((a,b)=>phase==="loaded"?a.order-b.order:b.order-a.order);
     if(!groups.length)continue;
-    list.push(`<p class="eyebrow">${{next:"Load in this order",later:"Reserve for later pickups",loaded:"On board · delivery order"}[phase]}</p>`);
+    if(work)list.push(`<p class="eyebrow">${unloading?"Unload here":"Load here · in order"} · ${esc(work.location)}</p>`);
+    else list.push(`<p class="eyebrow">${{next:"Load in this order",later:"Reserve for later pickups",loaded:"On board · delivery order"}[phase]}</p>`);
     for(const i of groups){
       const zone=s.zones.find(z=>z.destination===i.name);
       const boxes=p.boxes.filter(box=>box.phase===phase&&box.id===i.id)
         .sort((a,b)=>a.z-b.z || (s.reverse?a.y-b.y:b.y-a.y));
+      if(unloading)boxes.reverse();
       const tally=new Map();
       for(const b of boxes)tally.set(b.size,(tally.get(b.size)||0)+1);
       const summary=Array.from(tally,([size,n])=>n+" × "+size).join(" · ");
+      const amount=work&&!unloading?work.loads.get(i.id):i[phase];
+      const bays=[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ");
+      const title=work?esc(i.commodity):esc(i.name);
+      const subtitle=work&&!unloading?"Deliver to "+esc(i.name):"From "+esc(origins.get(i.id));
       list.push(`<details data-mark="${zone.sortOrder}" style="--cargo:${zone.color}"><summary>
-        <b>${zone.sortOrder+1}</b><span>${esc(i.name)}<small>From ${esc(origins.get(i.id))}</small><small>${esc(i.commodity)} · ${i[phase]} SCU · ${[...new Set(boxes.map(box=>p.bays[box.bay].label))].join(" / ")}</small></span>
-        <em>${Number.isFinite(i.order)?"Stop "+i.order:"Check"}</em></summary>
+        <b>${zone.sortOrder+1}</b><span>${title}<small>${subtitle}</small><small>${work?"Stack "+(zone.sortOrder+1):esc(i.commodity)} · Bay ${bays||"unplaced"}</small></span>
+        <em>${work?amount+" SCU":amount+" SCU · Unload "+(Number.isFinite(i.order)?"at stop "+i.order:"pending")}</em></summary>
         <p>${summary || "No available space"} ${summary?"SCU":""}</p>
         ${boxes.map(box=>`<small>${coords(p.bays[box.bay],box)} · ${box.size} SCU · ${box.w}×${box.d}×${box.h}</small>`).join("")}</details>`);
     }
   }
+  if(work&&!list.length)return "<p>No crates to place in this step.</p>";
   return list.join("") || "<p>Add a contract to generate destination stacks.</p>";
 }
 
-export function mapPanel(s,stops) {
+export function mapPanel(s,stops,location="") {
   if(!s.ship)return "";
-  const p=planHold(s,stops);
-  const loaded=aboard(s),planned=p.items.reduce((n,i)=>n+i.next+i.later,0),cap=capacity(s.ship);
+  const work=location?visit(s,stops,location):null;
+  const p=work?localPlan(s,stops,work):planHold(s,stops);
+  const loaded=aboard(s),planned=work?work.loadScu:p.items.reduce((n,i)=>n+i.next+i.later,0),cap=capacity(s.ship);
   const notes=[
     p.missing && `${p.missing} SCU cannot be placed. Split the load before departure.`,
     p.hard && `${p.hard} SCU in the left tractor blind spot.`,
-    p.blocked && "A later stack obstructs an earlier stop. Review the loading order.",
-    p.gap<p.preferred && `Separation reduced to ${p.gap} cells to fit this load.`,
+    (!work || work.phase==="unload") && p.blocked && "A later stack obstructs an earlier stop. Review the loading order.",
+    (!work || work.phase==="load") && p.gap<p.preferred && `Separation reduced to ${p.gap} cells to fit this load.`,
     s.estimated && loaded && "Existing cargo positions are estimates. Check in-game.",
   ].filter(Boolean);
   return `<section class="card hold">
     <div class="card-header"><div><p class="eyebrow">Cargo grid · SC 5.0</p><h2>${s.ship}</h2></div>
     <strong>${loaded} / ${cap} SCU</strong></div>
     <div class="hold-meter"><i style="width:${loaded/cap*100}%"></i><i style="width:${planned/cap*100}%"></i><i style="width:${p.buffer/cap*100}%"></i></div>
-    <div class="hold-totals"><span>${loaded} aboard</span><span>${planned} planned</span><span>${p.buffer} separation</span><span>${Math.max(0,cap-loaded-planned-p.buffer)} free</span></div>
+    <div class="hold-totals"><span>${loaded} aboard</span>${work?`<span>${work.unloadScu?"−"+work.unloadScu+" unload":"+"+planned+" load"}</span><span>${loaded-work.unloadScu+planned} SCU after this step</span>`:`<span>${planned} planned</span><span>${p.buffer} separation</span><span>${Math.max(0,cap-loaded-planned-p.buffer)} free</span>`}</div>
     ${notes.map(m=>`<p class="hold-note">${m}</p>`).join("")}
     <div class="hold-columns"><div class="hold-canvas">
       <div class="map-tools"><button data-mode="3D">3D</button><button data-mode="Deck">Top</button>
-      ${p.items.some(i=>i.later)?'<button data-now aria-pressed="false">Hide later pickups</button>':""}
+      ${!work&&p.items.some(i=>i.later)?'<button data-now aria-pressed="false">Hide later pickups</button>':""}
       ${["Front","Rear","Side"].includes(p.entry)?'<button data-entry-view>From ramp</button>':""}
       <button data-turn aria-label="Rotate 3D view">↻</button>
       <select aria-label="Visible height" data-layer><option value="-1">All layers</option>${Array.from({length:Math.max(...p.bays.map(b=>b.h))},(_,i)=>`<option value="${i}">Layer ${i+1}</option>`).join("")}</select>
       ${s.ship.includes("Hercules")?`<button data-flip>Use ${s.reverse?"rear":"front"} ramp</button>`:""}</div>
       <div class="map-view"></div>
-      <p class="map-key">Bright · load now &nbsp; / &nbsp; Muted · later &nbsp; / &nbsp; Light rim · aboard &nbsp; / &nbsp; Amber floor · difficult reach</p>
+      <p class="map-key">${work?"Colour · "+(work.unloadScu?"unload":"load")+" here &nbsp; / &nbsp; Grey · leave aboard":"Bright · load now &nbsp; / &nbsp; Muted · later &nbsp; / &nbsp; Light rim · aboard"} &nbsp; / &nbsp; Amber floor · difficult reach</p>
       <small>${s.reverse?"Front":p.entry} access · ${p.gap} cell gap target · ${p.bays.length} grid${p.bays.length===1?"":"s"}</small>
     </div><div class="manifest">${manifest(s,p)}</div></div>
     <small>${approximate.has(s.ship)?"Approximate bay geometry • ":""}Estimated box mix • ${["Front","Rear","Side"].includes(p.entry)?"The teal arrow points into the hold. ":""}X across, Y from the top of each grid, Z up. Confirm dimensions in game.</small>
@@ -172,14 +183,14 @@ export function mapPanel(s,stops) {
 }
 export const entryRotation = s => s.reverse ? 3 : 1;
 let mode="3D", layer=-1, rotation=1, lastView;
-export function bindMap(s,stops) {
+export function bindMap(s,stops,location="") {
   const panel=document.querySelector(".hold");
   if(!panel)return;
   const key=JSON.stringify([s.id,s.ship,!!s.reverse]);
   if(key!==lastView){
     lastView=key;rotation=entryRotation(s);mode="3D";layer=-1;
   }
-  const plan=planHold(s,stops);
+  const plan=location?localPlan(s,stops,visit(s,stops,location)):planHold(s,stops);
   const view=panel.querySelector(".map-view");
   const select=panel.querySelector("[data-layer]");
   if(layer>=select.options.length-1)layer=-1;
@@ -210,3 +221,30 @@ export function bindMap(s,stops) {
   paint();
 }
 
+
+export function gridPreview(s,stops) {
+  if(!s.ship)return "";
+  const steps=timeline(stops);
+  if(!steps.length)return mapPanel(s,stops);
+  return `<section class="grid-preview">
+    <label>Preview cargo by stop<select data-preview>
+      ${steps.map(({index,phase,location,amount},n)=>`<option value="${n}">${index+1} · ${esc(location)} · ${phase==="load"?"Load":"Unload"} ${amount} SCU</option>`).join("")}
+      <option value="all">Overview · current pickup wave</option>
+    </select></label>
+    <div data-preview-map>${mapPanel(s,stops,steps[0].location)}</div>
+  </section>`;
+}
+export function bindPreview(s,stops) {
+  const selector=document.querySelector("[data-preview]");
+  if(!selector)return bindMap(s,stops);
+  const steps=timeline(stops);
+  const view=document.querySelector("[data-preview-map]");
+  bindMap(s,stops,steps[0].location);
+  selector.onchange=()=>{
+    const step=steps[selector.value];
+    const frame=step?previewStep(s,stops,step):{s,stops};
+    if(!frame){view.innerHTML='<p class="hold-note">A preceding pickup does not fit. Review the earlier step.</p>';return}
+    view.innerHTML=mapPanel(frame.s,frame.stops,step?.location);
+    bindMap(frame.s,frame.stops,step?.location);
+  };
+}

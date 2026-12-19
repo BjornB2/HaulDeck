@@ -107,7 +107,7 @@ test("Loading arrow follows the selected ramp and rotates with the grid",()=>{
 });
 
 import {exampleContracts} from "../assets/example.js";
-test("Ironclad example collects at two stops and completes all three deliveries",()=>{
+test("Ironclad example collects at three stops and completes all three deliveries",()=>{
   const s=run("Drake Ironclad",[]);
   s.contracts=exampleContracts.map((c,k)=>({...c,items:c.items.map((i,j)=>({
     ...i,id:k+"-"+j,loadedScu:0,unloadedScu:0,
@@ -118,7 +118,7 @@ test("Ironclad example collects at two stops and completes all three deliveries"
   const stops=route();
   assert.deepEqual(stops.slice(0,2).map(v=>[v.name,v.loadScu]),[["Levski",288],["People's Service Station Delta",320]]);
   assert.deepEqual(Object.fromEntries(stops.slice(2).map(v=>[v.name,v.unloadScu])),
-    {Area18:96,Orison:192,"Port Tressler":320});
+    {Area18:96,Orison:288,"Port Tressler":320});
   const p=planHold(session,stops);
   checkGeometry(p);
   assert.equal(p.items.reduce((n,i)=>n+i.later,0),320);
@@ -141,4 +141,29 @@ test("Both Hercules ramps face into the hold from the lower right",()=>{
     const angle=Number(svg.match(/rotate\(([-.\d]+)\)/)[1]);
     assert.ok(angle < -90 && angle > -180);
   }
+});
+
+import {visit,localPlan,previewStep,timeline} from "../assets/stop.js";
+
+test("A full Cutter unloads before reusing the same cells at a transfer",()=>{
+  const s=run("Drake Cutter",[4,4]);
+  s.contracts[0].items[1].pickupLocation="Stop 0";
+  const original=structuredClone(s);
+  const route=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  const steps=timeline(route);
+  assert.deepEqual(steps.map(t=>[t.location,t.phase]),[
+    ["Hub","load"],["Stop 0","unload"],["Stop 0","load"],["Stop 1","unload"]
+  ]);
+  const frames=steps.map(step=>{
+    const frame=previewStep(s,route,step);
+    const work=visit(frame.s,frame.stops,step.location);
+    assert.equal(work.phase,step.phase);
+    assert.equal(work.loadScu+work.unloadScu,4);
+    if(step.phase==="unload")assert.equal(work.loads.size,0);
+    return localPlan(frame.s,frame.stops,work);
+  });
+  assert.deepEqual(frames.map(f=>[...new Set(f.boxes.map(b=>b.id))]),[["line0"],["line0"],["line1"],["line1"]]);
+  const cells=f=>f.boxes.map(b=>[b.bay,b.x,b.y,b.z,b.size]).sort();
+  assert.deepEqual(cells(frames[1]),cells(frames[2]));
+  assert.deepEqual(s,original);
 });

@@ -57,3 +57,10 @@ body.cockpit .flight-grid{display:block}
 .hold details[open] summary::after{content:"−"}
 [data-demo]{margin-top:.75rem}
 @media(max-width:580px){.destinations-card>.card-header{flex-wrap:wrap;gap:.45rem}}
+
+.grid-preview { scroll-margin-top: 6rem; min-width: 0; }
+.grid-preview > label { display: grid; gap: .45rem; margin-bottom: 1rem; }
+.grid-preview select { min-width: 0; width: 100%; }
+.visit-steps { display: flex; flex-wrap: wrap; gap: .65rem; margin-block: 1rem; }
+.visit-steps span { padding: .8rem 1rem; border: 1px solid #294455; border-radius: .6rem; color: #a4bdcc; font-weight: 650; }
+.visit-steps [aria-current="step"] { color: #82f2df; border-color: #31c5b0; background: #103339; }

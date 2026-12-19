@@ -1,9 +1,10 @@
-import {exampleContracts} from "./example.js?v=54";
+import {exampleContracts} from "./example.js?v=57";
 import {initLink,openLink} from "./link.js?v=51";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=55";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=55";
-import {mapPanel, bindMap, shipControls} from "./map.js?v=56";
+import {visit} from "./stop.js?v=57";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=57";
 import {homeHero} from "./home.js?v=51";
 import { capturePanel, bindCapture } from "./capture.js?v=52";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -270,7 +271,10 @@ function render() {
   if(pendingImage && session && state.screen.name==="dashboard" && !document.querySelector("dialog[open]")) {
     const file=pendingImage;pendingImage=null;receiveImage(file);return;
   }
-  if (app.querySelector(".hold")) bindMap(session,routeFor(session));
+  if (app.querySelector(".hold")) {
+    if(state.screen.name==="load")bindMap(session,routeFor(session),getActionLocation());
+    else bindPreview(session,routeFor(session));
+  }
   bindCapture(state.catalogs);
 }
 
@@ -304,7 +308,7 @@ function renderHome() {
   const sessions = state.data.sessions.filter((session) => state.showArchived || session.status === "active");
   return `
     ${homeHero()}
-    <button data-demo class="secondary">Explore an Ironclad run · 2 pickups → 3 deliveries</button>
+    <button data-demo class="secondary">Explore an Ironclad run · 3 pickups → 3 deliveries</button>
     ${earnings(state.data.sessions)}
     <section class="toolbar">
       <label class="toggle"><input type="checkbox" data-action="toggle-archived" ${state.showArchived ? "checked" : ""}><span>Show archived</span></label>
@@ -363,7 +367,7 @@ function renderDashboard(session) {
       ${session.ship?'<button class="secondary" data-grid>View cargo grid ↓</button>':`<button class="secondary full-width deck-secondary-action" data-nav="zones" data-session-id="${session.id}">Zones</button>`}
     </section>
     ${renderRouteChecklist(session) || (activeContracts.length?'<section class="empty-state"><h2>Check cargo capacity</h2><p>No feasible next stop was found.</p></section>':'<section class="empty-state"><h2>No pending stops</h2><p>Add a contract to plan your next trip.</p></section>')}</div>
-    ${mapPanel(session,stops)}
+    ${gridPreview(session,stops)}
     <section class="summary-grid">
       ${summary("Contracts", active.length)}
       ${summary("Lines", cargo.length)}
@@ -496,10 +500,11 @@ function renderContractForm(session) {
 const routeCache=new WeakMap();
 function routeFor(session) {
   const startLocation=getRouteOrigin(session);
+  const forceStartStop=state.screen.name==="load"||!session.pinnedStop;
   const old=routeCache.get(session);
-  if(old && old.startLocation===startLocation)return old.stops;
-  const stops=getRouteChecklist(session,{startLocation,zoneName,getLocationSystem,travel:travelHistory(),forceStartStop:!session.pinnedStop});
-  routeCache.set(session,{startLocation,stops});
+  if(old && old.forceStartStop===forceStartStop && old.startLocation===startLocation)return old.stops;
+  const stops=getRouteChecklist(session,{startLocation,zoneName,getLocationSystem,travel:travelHistory(),forceStartStop});
+  routeCache.set(session,{startLocation,stops,forceStartStop});
   return stops;
 }
 function renderRouteChecklist(session) {
@@ -531,8 +536,8 @@ function renderRouteChecklist(session) {
             </div>
             <div class="destination-metrics">
               <strong>${stop.workScu} SCU</strong>
-              ${stop.unloadScu ? `<span>${stop.unloadScu} unload</span>` : ""}
-              ${stop.loadScu ? `<span>${stop.loadScu} load</span>` : ""}
+              ${stop.unloadScu ? `<span>${stop.loadScu?"1 · ":""}Unload ${stop.unloadScu} SCU</span>` : ""}
+              ${stop.loadScu ? `<span>${stop.unloadScu?"2 · ":""}Load ${stop.loadScu} SCU</span>` : ""}
               <span>On board after: ${stop.onboardAfterScu} SCU</span>
               ${stop.zoneLimit ? `<span>Zone slots aboard: ${stop.onboardDestinationsAfter}/${stop.zoneLimit}</span>` : ""}
               ${stop.capacityScu ? `<span class="${stop.overCapacity ? "capacity-danger" : "capacity-ok"}">Max ${stop.capacityScu}</span>` : ""}
@@ -585,7 +590,13 @@ function renderActionsMode(session) {
     map[zoneKey].rows.push(row);
     return map;
   }, {}));
-  const loadRows = getLoadRows(session);
+  const stops=routeFor(session);
+  const work=visit(session,stops,actionLocation);
+  const loadRows=getLoadRows(session).filter(row=>work.loads.has(row.item.id))
+    .map(row=>({...row,amount:work.loads.get(row.item.id)}));
+  const hasUnload=state.screen.hadUnload||work.unloadScu>0;
+  const hasLoad=state.screen.hadLoad||work.loadScu>0;
+  const unloading=work.phase==="unload";
   if(session.ship){
     const sequence=planHold(session,routeFor(session)).items.filter(i=>i.next).sort((a,b)=>b.order-a.order);
     const rank=id=>sequence.findIndex(i=>i.id===id);
@@ -605,14 +616,18 @@ function renderActionsMode(session) {
         <button class="secondary" data-nav="dashboard" data-session-id="${session.id}">Done</button>
       </div>
     </section>
-    ${session.ship?mapPanel(session,routeFor(session)):""}
+    <div class="visit-steps" data-phase="${work.phase}">
+      ${hasUnload?`<span aria-current="${unloading?"step":"false"}">1 · Unload ${unloading?work.unloadScu+" SCU":"✓"}</span>`:""}
+      ${hasLoad?`<span aria-current="${work.phase==="load"?"step":"false"}">${hasUnload?2:1} · Load ${unloading?"· Finish unloading first":work.phase==="blocked"?"· No space":work.loadScu?work.loadScu+" SCU":"✓"}</span>`:""}
+    </div>
+    ${work.phase==="done"?'<h3>Visit complete</h3>':work.phase==="blocked"?'<h3>No space for this pickup. Check the hold layout.</h3>':session.ship?mapPanel(session,stops,actionLocation):""}
     ${unloadGroups.length ? `
       <section class="stack">
         <h3 class="section-title">Unload here first</h3>
         ${renderFreight(session, actionLocation)}
         ${unloadGroups.map((group) => renderUnloadZoneGroup(session, group)).join("")}
       </section>
-    ` : actionLocation ? `<section class="empty-state compact-empty"><h2>No unload here</h2><p>Nothing loaded is due at this location.</p></section>` : ""}
+    ` : ""}
     ${groups.length ? `
       <section class="stack load-section">
         <h3 class="section-title">Load here</h3>
@@ -634,7 +649,7 @@ function renderActionsMode(session) {
           </section>
         `).join("")}
       </section>
-    ` : `<section class="empty-state compact-empty"><h2>No load here</h2><p>${actionLocation ? "Nothing needs to be picked up at this location." : "Select a stop from the stop plan."}</p></section>`}
+    ` : ""}
   `;
 }
 
@@ -693,7 +708,7 @@ function renderCargoElevatorHint() {
 function renderProgressCard(session, contract, item, mode) {
   const isLoad = mode === "load";
   const value = isLoad ? item.loadedScu : item.unloadedScu;
-  const max = isLoad ? session.ship ? value+plannedAmount(session,item.id) : item.quantityScu : item.loadedScu;
+  const max = isLoad ? value+plannedAmount(session,item.id) : item.loadedScu;
   const label = isLoad ? "Loaded SCU" : "Unloaded SCU";
   const zoneColor = zoneAccent(session, getItemZoneIds(item)[0]);
   return `
@@ -717,7 +732,7 @@ function renderProgressCard(session, contract, item, mode) {
         <button data-action="step-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}" data-delta="1">+</button>
       </div>
       <button class="primary full-width" ${(!isLoad && item.loadedScu === 0) || (isLoad && max===value) ? "disabled" : ""} data-action="max-${mode}" data-contract-id="${contract.id}" data-item-id="${item.id}">
-        ${isLoad&&session.ship ? (max>value?`Load ${max-value} SCU`:"Deferred") : isLoad?"Mark fully loaded":"Mark fully unloaded"}
+        ${isLoad ? (max>value?`Load ${max-value} SCU`:"Deferred") : "Mark fully unloaded"}
       </button>
     </article>
   `;
@@ -761,9 +776,11 @@ function renderZones(session) {
 function bindEvents() {
   bindCatalog();
   bindTools();
-  app.querySelector("[data-grid]")?.addEventListener("click",()=>app.querySelector(".hold").scrollIntoView({behavior:"smooth"}));
+  app.querySelector("[data-grid]")?.addEventListener("click",()=>app.querySelector(".grid-preview, .hold").scrollIntoView({behavior:"smooth"}));
   app.querySelectorAll("[data-setting]").forEach(el=>el.onchange=()=>changeSetting(el.dataset.setting,el.value));
-  app.querySelector("[data-flip]")?.addEventListener("click",()=>changeSetting("reverse",!getCurrentSession().reverse));
+  app.querySelector(".grid-preview, .hold")?.addEventListener("click",event=>{
+    if(event.target.closest("[data-flip]"))changeSetting("reverse",!getCurrentSession().reverse);
+  });
   app.querySelectorAll("[data-pin]").forEach(el=>el.onclick=()=>changeSetting("pinnedStop",el.dataset.pin===getCurrentSession().pinnedStop?"":el.dataset.pin));
   const freight = app.querySelector("#freight");
   if (freight) {
@@ -916,7 +933,8 @@ async function createNewSession() {
 }
 
 function plannedAmount(s,id) {
-  return planHold(s,routeFor(s)).boxes.filter(b=>b.id===id&&b.phase==="next").reduce((n,b)=>n+b.size,0);
+  const stops=routeFor(s);
+  return visit(s,stops,getActionLocation()||stops[0]?.name).loads.get(id)||0;
 }
 
 async function changeSetting(key,value) {
@@ -946,6 +964,7 @@ async function changeSetting(key,value) {
 }
 
 async function saveSession(session) {
+  const phase=app.querySelector(".visit-steps")?.dataset.phase;
   const complete=session.contracts.some(c=>c.status==="delivered") && session.contracts.every(isCompletedContract);
   session={...session,completedAt:complete?session.completedAt||Date.now():null};
   if(session.ship) {
@@ -955,6 +974,7 @@ async function saveSession(session) {
   }
   await persist({ ...state.data, sessions: state.data.sessions.map((item) => item.id === session.id ? normalizeSession(session) : item) });
   render();
+  if(phase && phase!==app.querySelector(".visit-steps")?.dataset.phase)window.scrollTo(0,0);
 }
 
 async function deleteSession(sessionId) {
@@ -1010,10 +1030,13 @@ async function goToActions(location) {
   const log=[...(session.log||[])];
   if(log.at(-1)?.name!==nextLocation)log.push({name:nextLocation,time:Date.now(),aboard:aboard(session),departure:session.departure});
   state.undo=null;
-  await saveSession(autoAssignZonesForLocation({ ...session, log, departure:null, pinnedStop:session.pinnedStop===nextLocation?"":session.pinnedStop, routeLocation: nextLocation }, nextLocation));
   state.activeLocation = nextLocation;
   state.screen = { name: "load", sessionId: session.id };
-  render();
+  const arrived=autoAssignZonesForLocation({ ...session, log, departure:null, pinnedStop:session.pinnedStop===nextLocation?"":session.pinnedStop, routeLocation: nextLocation }, nextLocation);
+  const first=routeFor(arrived)[0];
+  state.screen.hadUnload=getUnloadRows(arrived).length>0;
+  state.screen.hadLoad=first?.name===nextLocation&&first.loadScu>0;
+  await saveSession(arrived);
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -1080,6 +1103,11 @@ async function deleteContract(sessionId, contractId) {
 async function setProgress(contractId, itemId, mode, value) {
   const session = getCurrentSession();
   if (!session) return;
+  const current=session.contracts.find(c=>c.id===contractId)?.items.find(i=>i.id===itemId);
+  if(!current)return;
+  if(mode==="load" && value-current.loadedScu>plannedAmount(session,itemId))
+    return alert("Check the pickup amount and finish unloading here first.");
+  if(mode==="unload" && current.dropoffLocation!==getActionLocation())return;
   const contracts = session.contracts.map((contract) => {
     if (contract.id !== contractId) return contract;
     return normalizeContract({
@@ -1122,7 +1150,7 @@ function maxProgress(contractId, itemId, mode) {
   const row = findCargoLine(contractId, itemId);
   if (!row) return;
   const s=getCurrentSession();
-  const max=mode==="load"&&s.ship?row.item.loadedScu+plannedAmount(s,itemId):row.item.quantityScu;
+  const max=mode==="load"?row.item.loadedScu+plannedAmount(s,itemId):row.item.quantityScu;
   setProgress(contractId, itemId, mode, mode === "load" ? max : row.item.loadedScu);
 }
 
@@ -1596,7 +1624,7 @@ function getLoadRows(session) {
 
 function formatCommodityTotals(rows) {
   const totals = rows.reduce((map, row) => {
-    const remaining = row.item.quantityScu - row.item.loadedScu;
+    const remaining = row.amount ?? (row.item.quantityScu - row.item.loadedScu);
     map.set(row.item.commodity, (map.get(row.item.commodity) ?? 0) + remaining);
     return map;
   }, new Map());
@@ -1619,7 +1647,7 @@ function formatCommodityTotalsForUnload(rows) {
 }
 
 function getRemainingScu(rows) {
-  return rows.reduce((total, row) => total + row.item.quantityScu - row.item.loadedScu, 0);
+  return rows.reduce((total, row) => total + (row.amount ?? (row.item.quantityScu - row.item.loadedScu)), 0);
 }
 
 function getUnloadRows(session) {
@@ -1970,7 +1998,7 @@ function bindTools(){
     state.activeLocation="";
     state.screen={name:"dashboard",sessionId:s.id};
     render();
-    app.querySelector(".hold").scrollIntoView();
+    app.querySelector(".grid-preview, .hold").scrollIntoView();
   });
   click("[data-export]",()=>{
     const a=document.createElement("a");
@@ -2045,7 +2073,7 @@ function refineRoute(session,button) {
     if(!button.isConnected||getCurrentSession()!==session||getRouteOrigin(session)!==startLocation)return;
     const required=cargo(session).reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0);
     if(stops.reduce((n,v)=>n+v.unloadScu,0)!==required){button.textContent="No complete route";return}
-    routeCache.set(session,{startLocation,stops});
+    routeCache.set(session,{startLocation,stops,forceStartStop:!session.pinnedStop});
     render();
     const done=app.querySelector("[data-optimize]");
     if(done)done.textContent="Optimized";
