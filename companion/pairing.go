@@ -21,6 +21,33 @@ const port = "48261"
 const site = "https://bjornb2.github.io"
 
 var running atomic.Bool
+var sessionNumber atomic.Uint64
+
+type captureRequest struct {
+	session uint64
+	delay   time.Duration
+}
+type captureResult struct {
+	session uint64
+	jpeg    []byte
+	failure string
+}
+
+var requests = make(chan captureRequest, 1)
+var results = make(chan captureResult)
+
+func remoteRequest(id uint64, command string) (captureRequest, bool) {
+	if id == 0 || !listening.Load() || id != sessionNumber.Load() {
+		return captureRequest{}, false
+	}
+	switch command {
+	case "capture:0":
+		return captureRequest{id, 0}, true
+	case "capture:5":
+		return captureRequest{id, 5 * time.Second}, true
+	}
+	return captureRequest{}, false
+}
 
 type pairing struct {
 	busy      atomic.Bool
@@ -37,6 +64,7 @@ func (p *pairing) renew() {
 	p.pin = fmt.Sprintf("%06d", n)
 	p.failures = 0
 	fmt.Println("\n  HAULDECK LINK   /   Game PC")
+	fmt.Println("  Pair only your own display. It can request captures of the active game, including overlays.")
 	for _, address := range p.addresses {
 		fmt.Printf("  Address   %-32s Code   %s\n", address, p.pin)
 	}
@@ -148,6 +176,7 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 	received := make(chan string, 1)
 	channel := make(chan *webrtc.DataChannel, 1)
 	var claimed, attempted atomic.Bool
+	var authenticated atomic.Uint64
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed || s == webrtc.PeerConnectionStateDisconnected {
 			cancel()
@@ -161,6 +190,14 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 		dc.OnClose(cancel)
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
 			if !attempted.CompareAndSwap(false, true) {
+				if msg.IsString && len(msg.Data) == 9 && ctx.Err() == nil {
+					if req, valid := remoteRequest(authenticated.Load(), string(msg.Data)); valid {
+						select {
+						case requests <- req:
+						default:
+						}
+					}
+				}
 				return
 			}
 			if !msg.IsString || len(msg.Data) != 6 {
@@ -215,8 +252,10 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 				return
 			}
 			fmt.Println("  Paired with", remote)
+			id := sessionNumber.Add(1)
+			authenticated.Store(id)
 			listening.Store(true)
-			stream(ctx, dc)
+			stream(ctx, dc, id)
 			listening.Store(false)
 			fmt.Println("  Disconnected.")
 			p.renew()
@@ -225,16 +264,16 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 	return result, nil
 }
 
-func stream(ctx context.Context, dc *webrtc.DataChannel) {
+func stream(ctx context.Context, dc *webrtc.DataChannel, id uint64) {
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	previous := ""
 	for {
 		current, _ := latest.Load().(string)
 		if !running.Load() {
-			current = `{"type":"game","running":false}`
+			current = `{"type":"game","remoteCapture":true,"running":false}`
 		} else if current == "" {
-			current = `{"type":"game","running":true}`
+			current = `{"type":"game","remoteCapture":true,"running":true}`
 		}
 		if current != previous {
 			if dc.SendText(current) != nil {
@@ -246,7 +285,18 @@ func stream(ctx context.Context, dc *webrtc.DataChannel) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case img := <-images:
+		case result := <-results:
+			if result.session != id {
+				continue
+			}
+			if result.failure != "" {
+				data, _ := json.Marshal(map[string]string{"type": "captureError", "message": result.failure})
+				if dc.SendText(string(data)) != nil {
+					return
+				}
+				continue
+			}
+			img := result.jpeg
 			if dc.SendText(fmt.Sprintf(`{"type":"image","size":%d}`, len(img))) != nil {
 				return
 			}

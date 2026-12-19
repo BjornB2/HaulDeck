@@ -20,7 +20,7 @@ import (
 //go:embed notices.txt
 var notices []byte
 var listening atomic.Bool
-var images = make(chan []byte)
+
 var latest atomic.Value
 
 // Decode only the public fields needed by HaulDeck. For repeated locations
@@ -57,7 +57,7 @@ func telemetry(frame []byte) string {
 	c := field(state, 7, 2)
 	done, _ := protowire.ConsumeVarint(field(c, 5))
 	total, _ := protowire.ConsumeVarint(field(c, 6))
-	data, _ := json.Marshal(map[string]any{"type": "telemetry", "ship": string(field(frame, 3, 2, 1)), "location": string(field(state, 6, 1, 2)), "title": string(field(c, 2)), "issuer": string(field(c, 3)), "objective": string(field(c, 4, 1)), "done": done, "total": total})
+	data, _ := json.Marshal(map[string]any{"type": "telemetry", "remoteCapture": true, "ship": string(field(frame, 3, 2, 1)), "location": string(field(state, 6, 1, 2)), "title": string(field(c, 2)), "issuer": string(field(c, 3)), "objective": string(field(c, 4, 1)), "done": done, "total": total})
 	return string(data)
 }
 func monitor(parent context.Context, pass string) error {

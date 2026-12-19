@@ -1,5 +1,5 @@
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink} from "./link.js?v=65";
+import {initLink,openLink} from "./link.js?v=66";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=60";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=60";
@@ -40,6 +40,7 @@ let state = {
 };
 
 let telemetry=null, pendingImage=null;
+let captureFromPC=null,captureStatus="";
 boot();
 
 document.addEventListener("paste", event => {
@@ -73,7 +74,7 @@ async function boot() {
     extendCatalog(data.extraLocations || [], data.extraCommodities || []);
     render();
     registerServiceWorker();
-    initLink({onImage:receiveImage,onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
+    initLink({onImage:receiveImage,onCapture:(request,message)=>{captureFromPC=request;captureStatus=message;updateTelemetry()},onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
   } catch (error) {
     app.innerHTML = `<main class="empty-state danger"><h1>HaulDeck could not start</h1><p>${escapeHtml(error.message)}</p></main>`;
   }
@@ -283,7 +284,7 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck 2.2.0 · SC 5.0</p>
+        <p class="eyebrow">HaulDeck 2.2.2 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
       <nav class="deck-tools">
@@ -823,7 +824,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.2.0",
+    appVersion: "hauldeck-2.2.2",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1842,6 +1843,13 @@ function updateTelemetry(){
     if(action){el.className="compact-button";el.onclick=action}
     bar.append(el);
   };
+  if(["dashboard","contract"].includes(state.screen.name)){
+    if(captureStatus)add(captureStatus);
+    if(captureFromPC){
+      add("Capture now",()=>captureFromPC?.(0));
+      add("Capture in 5s",()=>captureFromPC?.(5));
+    }
+  }
   if(pendingImage)add("Screenshot waiting · open a run",state.screen.name==="dashboard"||state.screen.name==="contract"?()=>receiveImage(pendingImage):null);
   if(!telemetry)return;
   const {ship,location,title,issuer,objective,done,total}=telemetry;

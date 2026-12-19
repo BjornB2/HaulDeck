@@ -93,3 +93,46 @@ func TestGameLifecycle(t *testing.T) {
 	cancel()
 	wait("stop")
 }
+
+func TestShortcutGate(t *testing.T) {
+	for _, notificationFirst := range []bool{false, true} {
+		var g shortcutGate
+		now := time.Now()
+		if notificationFirst {
+			if !g.press(now) || g.sample(now.Add(25*time.Millisecond), true) {
+				t.Fatal("duplicate after WM_HOTKEY")
+			}
+		} else if !g.sample(now, true) || g.press(now.Add(25*time.Millisecond)) {
+			t.Fatal("duplicate after foreground check")
+		}
+		if g.sample(now.Add(2*time.Second), true) {
+			t.Fatal("repeated while held")
+		}
+		if g.sample(now.Add(3*time.Second), false) || !g.sample(now.Add(4*time.Second), true) {
+			t.Fatal("release and press")
+		}
+	}
+}
+
+func TestCapturePermission(t *testing.T) {
+	sessionNumber.Store(42)
+	defer sessionNumber.Store(0)
+	defer listening.Store(false)
+	if _, ok := remoteRequest(42, "capture:0"); ok {
+		t.Fatal("unpaired")
+	}
+	listening.Store(true)
+	for _, cmd := range []string{"capture:0", "capture:5"} {
+		if _, ok := remoteRequest(41, cmd); ok {
+			t.Fatal("old session")
+		}
+		if req, ok := remoteRequest(42, cmd); !ok || req.session != 42 || ((req.delay == 0) != (cmd == "capture:0")) {
+			t.Fatal(cmd)
+		}
+	}
+	for _, cmd := range []string{"capture:1", "capture:9", "start", "screen", ""} {
+		if _, ok := remoteRequest(42, cmd); ok {
+			t.Fatal(cmd)
+		}
+	}
+}

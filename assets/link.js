@@ -16,7 +16,7 @@ function encodeAnswer(description) {
   return btoa(JSON.stringify(description)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
 }
 
-export function initLink({onImage,onTelemetry}) {
+export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   if (dialog) return;
   dialog = document.createElement("dialog");
   dialog.id = "link-panel";
@@ -27,7 +27,7 @@ export function initLink({onImage,onTelemetry}) {
       <button class="secondary compact-button" data-close>Close</button>
     </div>
     <div data-pair>
-      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.1/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2.1 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
+      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.2/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2.2 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
       <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
@@ -48,12 +48,17 @@ export function initLink({onImage,onTelemetry}) {
       <button class="primary" data-copy>Copy answer</button>
     </div>
     <p data-message role="status">No device connected</p>
-    <p data-help hidden>With Star Citizen focused, press <kbd>Ctrl + Alt + F8</kbd> or <kbd>Ctrl + Alt + Shift + H</kbd> (Link 2.2.1) to send the visible game area. Close this panel to continue. Closing the tab ends sharing.</p>
+    <p data-help hidden>Close this panel and use Capture now in your run. Or focus Star Citizen and press <kbd>Ctrl + Alt + F8</kbd> or <kbd>Ctrl + Alt + Shift + H</kbd> (Link 2.2.2) to send the visible game area. Closing the tab ends sharing.</p>
     <button class="danger-button" data-stop hidden>Disconnect</button>`;
   document.body.append(dialog);
   const el = key => dialog.querySelector("[data-"+key+"]");
   const show = message => {el("message").textContent=message};
-  let active,timeout,bridge;
+  let active,timeout,bridge,captureTimeout;
+  let capturePending=false;
+  function resetCapture(){
+    clearTimeout(captureTimeout);
+    capturePending=false;
+  }
   try {el("ip").value=localStorage.getItem("link-ip")||""} catch {}
   const release=()=>{
     clearTimeout(timeout);
@@ -66,6 +71,8 @@ export function initLink({onImage,onTelemetry}) {
   function end(message) {
     const peer=active;
     active=null;
+    resetCapture();
+    onCapture(null,"");
     release();
     el("join").disabled=false;
     el("pin").value="";
@@ -150,6 +157,16 @@ export function initLink({onImage,onTelemetry}) {
           show("Connected · Waiting for data");
         }
         let chunks=[], left=0, count=0;
+        const request=delay=>{
+          if(peer!==active||channel.readyState!=="open"||capturePending)return;
+          capturePending=true;
+          channel.send(delay?"capture:5":"capture:0");
+          onCapture(null,delay?"Switch to Star Citizen now · Capture in 5 seconds":"Capturing Star Citizen…");
+          captureTimeout=setTimeout(()=>{
+            resetCapture();
+            if(peer===active)onCapture(request,"Capture timed out. Check the game PC.");
+          },20000);
+        };
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
         channel.onmessage=({data})=>{
           if(peer!==active) return;
@@ -165,6 +182,12 @@ export function initLink({onImage,onTelemetry}) {
                 el("pin").value="";
                 try{localStorage.setItem("link-ip",ip)}catch{}
               }
+              if(lan && frame.type==="captureError"){
+                resetCapture();
+                onCapture(request,"No image sent · "+String(frame.message).slice(0,160));
+                return;
+              }
+              if(lan&&frame.remoteCapture&&!capturePending)onCapture(request,"");
               if(frame.type==="game"){
                 onTelemetry(null);
                 return show(frame.running?"Connected · Star Citizen detected · Screenshots ready":"Connected · Waiting for Star Citizen");
@@ -181,6 +204,7 @@ export function initLink({onImage,onTelemetry}) {
               chunks.push(data);
               left-=data.byteLength;
               if(!left) {
+                if(capturePending){resetCapture();onCapture(request,"")}
                 onImage(new File(chunks,"HaulDeck-"+(++count)+".jpg",{type:"image/jpeg"}));
                 chunks=[];
               }

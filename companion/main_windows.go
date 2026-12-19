@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -41,8 +42,11 @@ func gameProcess(match uint32) (uint32, error) {
 	return 0, err
 }
 
+var currentGame atomic.Uint32
+
 func gamePID() uint32 {
 	pid, _ := gameProcess(0)
+	currentGame.Store(pid)
 	return pid
 }
 
@@ -54,8 +58,8 @@ func foregroundPID(h win.HWND) uint32 {
 	return pid
 }
 
-func capture() error {
-	if !listening.Load() {
+func capture(session uint64) error {
+	if !listening.Load() || session != sessionNumber.Load() {
 		return fmt.Errorf("pair a receiver first")
 	}
 	h := win.GetForegroundWindow()
@@ -98,7 +102,7 @@ func capture() error {
 		return fmt.Errorf("capture exceeds 16 MiB")
 	}
 	select {
-	case images <- b.Bytes():
+	case results <- captureResult{session: session, jpeg: b.Bytes()}:
 		fmt.Printf("  Game capture queued: %d x %d, %d KiB.\n", rect.Right, rect.Bottom, b.Len()/1024)
 		return nil
 	case <-time.After(time.Second):
@@ -145,15 +149,28 @@ func main() {
 	for i, l := range listeners {
 		go servers[i].Serve(l)
 	}
-	fmt.Println("  Link 2.2.1 · Capture only the active SC window, including overlays.")
+	fmt.Println("  Link 2.2.2 · Capture only the active SC window, including overlays.")
 	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
-	fmt.Println("  No input needed for screenshots. Close this window to stop.")
+	fmt.Println("  Use Capture now or Capture in 5s on the paired display. Close this window to stop.")
+	fmt.Println("  Delayed capture: type /shot here (hidden), press Enter, then focus SC within 5 seconds.")
+	delayed := make(chan uint64, 1)
 	passwords := make(chan string)
 	go func() {
 		for {
 			password, err := term.ReadPassword(int(os.Stdin.Fd()))
 			if err != nil {
 				return
+			}
+			if string(password) == "/shot" {
+				if !listening.Load() {
+					fmt.Println("  Pair a receiver first.")
+					continue
+				}
+				select {
+				case delayed <- sessionNumber.Load():
+				default:
+				}
+				continue
 			}
 			if len(password) > 0 {
 				passwords <- string(password)
@@ -181,9 +198,51 @@ func main() {
 		registered[id] = k.name
 		fmt.Println("  Screenshot hotkey ready:", k.name)
 	}
-	if len(registered) == 0 {
-		fmt.Println("  Both shortcuts unavailable. Close conflicting apps and restart Link.")
-		select {}
+	timer := win.SetTimer(0, 0, 30, 0)
+	if timer == 0 {
+		log.Fatal("Cannot start the capture timer. Restart Link.")
+	}
+	defer win.KillTimer(0, timer)
+	keyState := u.NewProc("GetAsyncKeyState")
+	down := func(vk uintptr) bool {
+		state, _, _ := keyState.Call(vk)
+		return state&0x8000 != 0
+	}
+	// No keyboard hooks. Check only the registered shortcuts, only during
+	// pairing with the detected game in the foreground.
+	activeShortcut := func() string {
+		pid := currentGame.Load()
+		if pid == 0 || !listening.Load() || foregroundPID(win.GetForegroundWindow()) != pid {
+			return ""
+		}
+		if !down(win.VK_CONTROL) || !down(win.VK_MENU) {
+			return ""
+		}
+		shift := down(win.VK_SHIFT)
+		for i, key := range keys {
+			if name := registered[uintptr(i+1)]; name != "" && shift == (key.modifiers&4 != 0) && down(key.key) {
+				return name
+			}
+		}
+		return ""
+	}
+	var gate shortcutGate
+	var deadline time.Time
+	var target uint64
+	var remoteTimer bool
+	var lastRequest time.Time
+	trigger := func(source string, session uint64, remote bool) {
+		deadline = time.Time{}
+		fmt.Println("  Capture requested:", source)
+		if err := capture(session); err != nil {
+			if remote {
+				select {
+				case results <- captureResult{session: session, failure: err.Error()}:
+				case <-time.After(time.Second):
+				}
+			}
+			fmt.Println("  No image sent:", err)
+		}
 	}
 	var msg win.MSG
 	for {
@@ -194,11 +253,48 @@ func main() {
 		if result < 0 {
 			log.Fatal("Windows message loop failed. Restart Link.")
 		}
+		now := time.Now()
 		if name, ok := registered[msg.WParam]; msg.Message == win.WM_HOTKEY && ok {
-			fmt.Println("  Hotkey received:", name)
-			if err := capture(); err != nil {
-				fmt.Println("  No image sent:", err)
+			if gate.press(now) {
+				trigger("Hotkey received: "+name, sessionNumber.Load(), false)
 			}
+			continue
+		}
+		if msg.Message != win.WM_TIMER || msg.WParam != timer {
+			continue
+		}
+		select {
+		case req := <-requests:
+			if !listening.Load() || req.session != sessionNumber.Load() || now.Sub(lastRequest) < time.Second || !deadline.IsZero() {
+				continue
+			}
+			lastRequest = now
+			if req.delay == 0 {
+				trigger("Paired display", req.session, true)
+				continue
+			}
+			remoteTimer = true
+			target = req.session
+			deadline = now.Add(req.delay)
+			fmt.Println("  Display requested a capture in 5 seconds. Focus Star Citizen now.")
+		case target = <-delayed:
+			remoteTimer = false
+			deadline = now.Add(5 * time.Second)
+			fmt.Println("  Capture in 5 seconds. Focus Star Citizen now.")
+		default:
+		}
+		if !deadline.IsZero() {
+			if !listening.Load() || sessionNumber.Load() != target {
+				deadline = time.Time{}
+				fmt.Println("  Delayed capture cancelled: receiver changed.")
+			} else if !now.Before(deadline) {
+				trigger("5-second timer", target, remoteTimer)
+				continue
+			}
+		}
+		name := activeShortcut()
+		if gate.sample(now, name != "") {
+			trigger("Foreground shortcut: "+name, sessionNumber.Load(), false)
 		}
 	}
 }
