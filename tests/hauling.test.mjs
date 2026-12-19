@@ -162,3 +162,12 @@ test("Scanner isolates one damaged delivery while preserving sibling pickups and
   assert.equal(result.items[2].quantityScu,59);
   assert.deepEqual(deliveryBlocks("Collect Waste from Levski. Deliver 3 SCU to Orison."),[]);
 });
+
+test("Wrapped or unreadable SCU units preserve both Quartz delivery counters",()=>{
+  const objectives="Deliver Quartz to Port Tressler above microTech: 0/44 I\nSCuU\n© Collect Quartz from HUR-L2 Faithful Dream Station.\nDeliver Quartz to Everus Harbor above Hurston: 0/42\nSCu\n© Collect Quartz from HUR-L2 Faithful Dream Station.";
+  const draft=objectiveDraft({objectives,details:"containers 8 SCU or smaller"},catalog);
+  assert.equal(draft.pickupLocation,"HUR-L2 Faithful Dream Station");
+  assert.deepEqual(draft.items.map(i=>[i.dropoffLocation,i.quantityScu,i.boxLimit]),[["Port Tressler",44,8],["Everus Harbor",42,8]]);
+  assert.deepEqual(readContract("ACCEPTED (1/10)\n"+objectives,catalog).scu,["44","42"]);
+  assert.deepEqual(readContract("ACCEPTED (1/10)\nDeliver Waste to Orison: 3/17",catalog).scu,["17"]);
+});

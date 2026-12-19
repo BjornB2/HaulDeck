@@ -30,11 +30,17 @@ export function readContract(text, catalog) {
   // The denominator is the contract quantity, even after a partial delivery.
   // Prefer objective lines over crate sizes, page controls and other nearby text.
   const amounts = source => numbers(source,/\b(\d+(?:[, ]\d{3})*)\s*SCU\b/gi);
-  const delivery = instructions.filter(line=>/\b(?:deliver(?:y)?|drop\s*off)\b/i.test(line)).join("\n");
-  const totals = amounts(delivery);
+  // A wrapped unit can be corrupted or missing. Only trust bare counters
+  // inside delivery instructions, never in the accepted-contract header.
+  const deliveries=text.split(/(?=\b(?:deliver(?:y)?|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
+    .filter(part=>/^(?:deliver(?:y)?|drop\s*off)\b/i.test(part));
+  const totals=unique(deliveries.flatMap(part=>{
+    const counters=numbers(part,/(?<![\w/])[\dOo]+\s*\/\s*(\d+(?:[, ]\d{3})*)\b(?!\/|[.,]\d)/gi);
+    return counters.length?counters:amounts(part);
+  }));
   const progress = numbers(text,/\b[\dOo]+\s*\/\s*(\d+(?:[, ]\d{3})*)\s*SCU\b/gi);
   return {locations,pickup:unique(pickup),dropoff:unique(dropoff),commodities,
-    scu:progress.length?progress:totals.length?totals:amounts(text),
+    scu:totals.length?totals:progress.length?progress:amounts(text),
     rewards:numbers(text,/\b(\d+(?:[,. ]\d{3})*)\s*a?UEC\b/gi)};
 }
 
