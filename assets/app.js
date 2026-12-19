@@ -1881,7 +1881,7 @@ function bindTools(){
     state.activeLocation="";
     state.screen={name:"dashboard",sessionId:s.id};
     render();
-    app.querySelector(".grid-preview, .hold").scrollIntoView();
+    window.scrollTo({top:0,behavior:"instant"});
   });
   click("[data-export]",()=>{
     const a=document.createElement("a");
