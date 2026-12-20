@@ -1,15 +1,15 @@
-import {deck,updateDeck} from "./mfd.js?v=93";
+import {deck,updateDeck} from "./mfd.js?v=94";
 import {assess} from "./assessment.js?v=92";
-import {samples} from "./samples.js?v=93";
+import {samples} from "./samples.js?v=94";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=92";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=92";
-import {visit,activeVisit,loadContract,numberedZones} from "./stop.js?v=92";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=92";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=94";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=94";
 import {homeHero} from "./home.js?v=51";
-import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=93";
+import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=94";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -79,7 +79,7 @@ function applyScan(job,explicit){
   };
   job.applied=true;
   job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
-  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,scanSnapshot:"pending",warning:job.board?.checkAmounts?"Verify SCU · readings differ":scan.review?.length?"Verify pickup":""};
+  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,limitUnknown:scan.limitUnknown,scanSnapshot:"pending",warning:job.board?.checkAmounts?"Verify SCU · readings differ":scan.review?.length?"Verify pickup":""};
   render();
   // Compare rendered form values so numeric inputs and select defaults round-trip.
   state.screen.scanSnapshot=JSON.stringify(collectDraftFromForm());
@@ -123,7 +123,11 @@ async function boot() {
       telemetry=frame?{...frame,location:resolveLocation(frame,state.catalogs.locations)}:null;
       if(frame?.ship)lastShip={name:frame.ship,time:Date.now()};
       if(!frame)lastShip=null;
-      updateTelemetry()
+      const session=getCurrentSession();
+      if(!classic&&state.screen.name==="dashboard"&&session&&
+        routeCache.get(session)?.startLocation!==getRouteOrigin(session)&&!document.querySelector("dialog[open]")){
+        render();
+      }else updateTelemetry();
     }});
   } catch (error) {
     app.innerHTML = `<main class="empty-state danger"><h1>HaulDeck could not start</h1><p>${escapeHtml(error.message)}</p></main>`;
@@ -937,7 +941,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.10",
+    appVersion: "hauldeck-2.4.11",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1677,9 +1681,8 @@ function getActionLocation() {
 }
 
 function getRouteOrigin(session) {
-  if (state.activeLocation) return state.activeLocation;
-  if (session.routeLocation) return session.routeLocation;
-  return session.startLocation;
+  const fallback=state.activeLocation||session.routeLocation||session.startLocation;
+  return routeOrigin(session,fallback,telemetry?.location,state.screen.name==="load");
 }
 
 function getNextRouteLocation(session) {

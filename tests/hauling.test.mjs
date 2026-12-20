@@ -201,3 +201,13 @@ test("Direct Medium Cargo Haul respects Max size will be 8 SCU on both lines",()
   assert.equal(grid.missing,0);
   assert.deepEqual(grid.boxes.map(b=>b.size).sort((a,b)=>a-b),[2,2,4,...Array(11).fill(8)]);
 });
+
+import {crateLimit} from "../assets/capture.js";
+test("4 SCU limit survives wrapping and applies to the full stack",()=>{
+  for(const text of ["Largest 4SCU","Largest container size: 4 SCU","Max size will be\n4 SCU.","Max container size of 4 SCU","4 SCU or smaller"])
+    assert.equal(crateLimit(text),4);
+  assert.equal(crateLimit("Deliver 12 SCU"),null);
+  const items=[{id:"w",commodity:"Waste",quantityScu:12,loadedScu:0,unloadedScu:0,dropoffLocation:"Port Tressler",boxLimit:crateLimit("Largest 4 SCU")}];
+  const grid=previewHold({ship:"Drake Ironclad",contracts:[{items}]},[{loads:[{id:"w",amount:12}]}]);
+  assert.deepEqual(grid.boxes.map(b=>b.size),[4,4,4]);
+});

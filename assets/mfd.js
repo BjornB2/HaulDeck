@@ -1,7 +1,7 @@
-import {predicted} from "./samples.js?v=93";
-import {draw,entryRotation,shipControls} from "./map.js?v=92";
+import {predicted} from "./samples.js?v=94";
+import {draw,entryRotation,shipControls} from "./map.js?v=94";
 import {cargo,aboard,planHold} from "./hold.js?v=92";
-import {activeVisit,localPlan} from "./stop.js?v=92";
+import {activeVisit,localPlan} from "./stop.js?v=94";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
 import {assess} from "./assessment.js?v=92";
 
@@ -181,8 +181,8 @@ export function deck(api){
   function contracts(){
     pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${btn("Edit",()=>api.navigate("contract",s.id,c.id))}</div>`):["No contracts yet"]);
   }
-  function row(title,sub,amount,fn,zone){
-    return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,"entry");
+  function row(title,sub,amount,fn,zone,style="entry"){
+    return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,style);
   }
   function list(rows,limit=3){
     const count=Math.max(1,Math.ceil(rows.length/limit));page=Math.min(page,count-1);
@@ -233,7 +233,13 @@ export function deck(api){
       status="Review";
       const estimate=containerEstimate(contract.items);
       const limits=new Set(contract.items.map(i=>Number(i.boxLimit)||32));
-      const limitLabel=limits.size===1?" · Max "+[...limits][0]+" SCU":"";
+      const limitLabel=limits.size===1?"Max "+[...limits][0]+" SCU":"Mixed limits";
+      const chooseLimit=()=>popup("Largest container · All cargo lines",
+        '<div class="opts">'+[1,2,4,8,16,24,32].map(boxLimit=>btn(boxLimit+" SCU",()=>{
+          screen.preset={...draft,items:draft.items.map(item=>({...item,boxLimit}))};
+          screen.limitUnknown=false;
+          api.paint();
+        })).join("")+"</div>");
       const info=()=>pages("Fit & route",[
         estimate.label+" · "+estimate.breakdown,
         esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
@@ -241,7 +247,7 @@ export function deck(api){
         esc("New stops · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
         "Peak "+Math.max(0,...after.map(v=>v.onboardAfterScu))+" SCU · Estimated sizes. Confirm the accepted quantities."
       ]);
-      body=`<div><small>${contract.quantityScu} SCU · ${estimate.label}${limitLabel} · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
+      body=`<div><div class="between"><small>${contract.quantityScu} SCU · ${estimate.label} · ${esc(contract.rewardAuec||"—")} aUEC</small>${btn(screen.limitUnknown?"Verify · "+limitLabel:limitLabel,chooseLimit,screen.limitUnknown?"amber":"")}</div><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
         list(contract.items.map(i=>{
           const line=containerEstimate([i]);
           const route=(i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation;
@@ -251,7 +257,7 @@ export function deck(api){
         btn(esc(check.status)+" · "+hits.size+" shared stops",info,warn?"amber":"mint")+
         (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
       const save=()=>api.save(s.id,screen.contractId);
-      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
+      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
     }else{
       const names=locationList.map(n=>{
         const visits=stops.filter(v=>v.name===n).length;
@@ -304,7 +310,8 @@ export function deck(api){
     }
   }else{
     title="Route · "+stops.length+" stops";
-    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))))),narrow?2:4)||
+    const routeLimit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
+    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))),null,"entry route-stop")),routeLimit)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
     body+=btn("Contracts · "+s.contracts.length,contracts);
     foot=btn("Ship",settings)+btn("Add manually",scanner)+capture()+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");

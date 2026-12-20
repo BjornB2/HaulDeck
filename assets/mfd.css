@@ -72,3 +72,5 @@ body.deck-open .app-shell{display:none!important}
 #deck .hd-pop strong,#deck footer [data-arrive]{white-space:normal;overflow-wrap:anywhere}
 
 #deck .readout .entry.route-place{padding:.37em .65em;font-size:.95em;line-height:1.15}
+#deck .readout .entry.route-stop{font-size:.87em;line-height:1.08;padding:.24em .65em}
+#deck .route-stop small{line-height:1.12;letter-spacing:.025em}

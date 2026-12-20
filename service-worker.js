@@ -1,18 +1,18 @@
-const CACHE_NAME = "hauldeck-v93";
+const CACHE_NAME = "hauldeck-v94";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./assets/mfd.js?v=93","./assets/mfd.css?v=92","./assets/assessment.js?v=92","./assets/samples.js?v=93",
+  "./assets/mfd.js?v=94","./assets/mfd.css?v=94","./assets/assessment.js?v=92","./assets/samples.js?v=94",
   "./assets/app.css?v=68",
-  "./assets/app.js?v=93",
+  "./assets/app.js?v=94",
   "./assets/freighter.svg",
   "./assets/design.css?v=51",
   "./assets/operations.css?v=76",
   "./assets/crew.css?v=51",
   "./assets/link.css?v=64",
   "./assets/hold.js?v=92",
-  "./assets/stop.js?v=92",
-  "./assets/map.js?v=92",
+  "./assets/stop.js?v=94",
+  "./assets/map.js?v=94",
   "./assets/example.js?v=57",
   "./assets/worker.js?v=51",
   "./assets/home.js?v=51",
@@ -22,7 +22,7 @@ const APP_SHELL = [
 
   "./assets/route-planner.js?v=51",
   "./assets/freight.js?v=51",
-  "./assets/capture.js?v=93",
+  "./assets/capture.js?v=94",
   "./public/ocr/tesseract.esm.min.js",
   "./public/ocr/worker.min.js",
   "./public/ocr/tesseract-core-lstm.wasm.js",

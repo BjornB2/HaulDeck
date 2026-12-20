@@ -71,6 +71,14 @@ function repeatedPickup(fragment,known,catalog){
 
 // Bind each delivery quantity to its own commodity and corresponding pickup.
 // Refuse a partial draft if a visible objective cannot be resolved.
+export function crateLimit(details){
+  const text=details.replace(/\s+/g," ").replace(/\bSC[uU]{2}\b/g,"SCU");
+  const match=text.match(/\b(?:max(?:imum)?\.?|largest)(?: (?:container|crate|box))?(?: size)?(?: (?:will be|is|of|up to))?\s*[:=-]?\s*(32|24|16|8|4|2|1)\s*SCU\b/i)
+    ||text.match(/\b(?:container|crate|box) size (?:of|will be|is)\s*(32|24|16|8|4|2|1)\s*SCU\b/i)
+    ||text.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes|or smaller|max(?:imum)?|or less)\b/i);
+  return match?Number(match[1]):null;
+}
+
 export function objectiveDraft({objectives,details="",heading="",reward=""},catalog){
   const parts=objectives.replace(/\s+/g," ").split(/(?=\b(?:deliver|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
     .filter(line=>/^(deliver|collect|retrieve|pick\s*up|drop\s*off)\b/i.test(line));
@@ -103,8 +111,7 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
     if(!c.location)return null;
     review.add(c.location);
   }
-  const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes|or\s+smaller)\b/i)
-    ||details.match(/\b(?:max(?:imum)?\s+)?(?:container\s+)?size\s+(?:of|will\s+be|is)\s*(32|24|16|8|4|2|1)\s*SCU\b/i);
+  const limit=crateLimit(details);
   const items=[],splits=[];
   // The parent objective comes first. A collection can also own several deliveries.
   const deliveryFirst=deliveries[0].index===0;
@@ -126,7 +133,7 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
     if(pickups.length>1&&(!missing&&remainder!==0||remainder<missing))return null;
     for(const [j,pickupLocation] of pickups.entries()){
       items.push({commodity,quantityScu:pickups.length===1?d.quantityScu:(amounts[j]??(missing===1?remainder:null)),pickupLocation,
-        dropoffLocation:d.location,boxLimit:Number(limit?.[1])||32});
+        dropoffLocation:d.location,boxLimit:limit||32});
     }
     if(missing>1){
       const indices=amounts.flatMap((n,j)=>n===null?[start+j]:[]);
@@ -138,7 +145,7 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
   for(const item of items)if(item.pickupLocation===pickupLocation)item.pickupLocation="";
   const contractName=heading.replace(/\s+/g," ").trim();
   const amount=reward.match(/\bReward[^\n]*?\b(\d{1,3}(?:[.,]\d{3})+|\d{3,})\s*(?:a?UEC)?\s*$/im)?.[1]?.replace(/\D/g,"");
-  return {pickupLocation,items,splits,review:[...review],contractName:/\bHaul\b/i.test(contractName)?contractName:"",
+  return {pickupLocation,items,splits,limitUnknown:!limit,review:[...review],contractName:/\bHaul\b/i.test(contractName)?contractName:"",
     rank:contractName.match(/^([A-Za-z ]+) Rank\b/i)?.[1]||"",
     issuer:reward.match(/Contracted By\s+([^\n]+)/i)?.[1]?.trim()||"",rewardAuec:amount||""};
 }
@@ -173,7 +180,11 @@ async function scanBoard(img,engine,job,catalog){
   };
   const objectives=await region(.64,.28,.28,.45);
   if(!/primary\s+objectives/i.test(objectives)||!/(collect|deliver|pick\s*up)/i.test(objectives))return;
-  const details=await region(.35,.27,.25,.36);
+  let details=await region(.35,.27,.25,.36);
+  if(!crateLimit(details)){
+    const retry=await region(.35,.27,.27,.41,"6",true);
+    if(crateLimit(retry))details=retry;
+  }
   const reward=await region(.68,.16,.245,.09);
   const heading=await region(.35,.17,.30,.07,"7");
   const board={objectives,details,reward,heading};
