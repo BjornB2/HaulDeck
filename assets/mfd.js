@@ -34,6 +34,9 @@ export function stackBadge(zone){
   const number=Number(zone.sortOrder)+1;
   return `<i class="stack-badge" style="border-color:${color}" role="img" aria-label="Stack ${number}">${number}</i>`;
 }
+export function loadAmountLabel(item,amount){
+  return amount===item.quantityScu?amount+" SCU":amount+" now / "+item.quantityScu+" SCU total";
+}
 export function stopAction(stop,live,started,session){
   const visit=session?.log?.at(-1);
   const continuing=visit?.name===stop.name && (visit.loadedHere||session.contracts.some(c=>
@@ -75,10 +78,9 @@ export function updateDeck(){refreshLive?.()}
 export function deck(api){
   const {app,state,session:s,routeFor,screen,location,telemetry}=api;
   refreshLive=null;
-  const classic=app.querySelector(".app-shell");
-  const click=selector=>classic.querySelector(selector)?.click();
+  const bindings=app.querySelector(".app-shell");
+  const click=selector=>bindings.querySelector(selector)?.click();
   const go=name=>api.navigate(name,s?.id);
-  const old=()=>{document.body.classList.remove("deck-open");root.remove();refreshLive=null;api.classic()};
   const root=document.createElement("div");
   root.id="deck";app.append(root);
   document.body.classList.add("deck-open");
@@ -146,53 +148,90 @@ export function deck(api){
   }
   const stops=s?routeFor(s):[],first=stops[0],scan=screen.name==="contract",loading=screen.name==="load";
   const work=loading?activeVisit(s,stops,location,screen.pickupChoice):null;
-  const sessions=state.data.sessions.filter(r=>r.status==="active");
+  const sessions=state.data.sessions.filter(r=>state.showArchived||r.status==="active");
   function manual(){
-    const form=classic.querySelector("#contract-form");
-    const fields=[["pickupLocation","Default pickup"],["contractName","Contract"],["rewardAuec","Reward"]];
+    const form=bindings.querySelector("#contract-form");
+    const fields=[["pickupLocation","Default pickup"],["contractName","Contract"],["rewardAuec","Reward"],["rank","Rank"],["issuer","Issuer"],["notes","Notes"]];
     const lines=[...form.querySelectorAll(".cargo-line-editor")];
     const edits=new Map();
+    const recorded=s.contracts.find(c=>c.id===screen.contractId)?.items||[];
+    const locked=i=>recorded.some(r=>r.id===lines[i].querySelector('[name="itemId"]').value&&r.loadedScu>0);
+    function changeLines(index){
+      for(const [el,input] of edits)el.value=input.value;
+      const draft=api.draft();
+      if(index<0)draft.items.push({commodity:"",quantityScu:1,boxLimit:32,dropoffLocation:draft.items.at(-1)?.dropoffLocation||""});
+      else draft.items.splice(index,1);
+      screen.preset=draft;
+      screen.editLine=index<0?draft.items.length-1:Math.min(index,draft.items.length-1);
+      api.paint();
+    }
     function show(i){
       const src=i<0?form:lines[i];
       const review=()=>{
         for(const [el,input] of edits)el.value=input.value;
         const draft=api.draft(),errors=api.validate(draft);
+        if(recorded.some(r=>r.loadedScu>0&&!(draft.items.find(i=>i.id===r.id)?.quantityScu>=r.loadedScu)))errors.push("Keep all loaded cargo in this contract.");
         if(errors.length){win.querySelector("output").textContent=errors[0];return}
         screen.preset=draft;api.paint();
       };
       const win=popup(i<0?"Contract":"Cargo "+(i+1)+" / "+lines.length,
         '<div class="opts editor"></div><output></output><div class="between">'+
-        btn("Full editor",()=>{for(const [el,input] of edits)el.value=input.value;old()})+
+        btn("+ Line",()=>changeLines(-1))+
+        (i>=0&&lines.length>1&&!locked(i)?btn("Remove",()=>changeLines(i)):"")+
         (i>=0?btn("‹ Back",()=>show(i-1)):"")+
         (i+1<lines.length?btn("Next ›",()=>show(i+1)):"")+btn("Review",review,"hot")+"</div>");
-      for(const [name,title] of i<0?fields:[["itemPickup","Pickup override"],["itemDropoffLocation","Destination"],["itemCommodity","Cargo"],["itemQuantityScu","SCU"],["boxLimit","Max crate"]]){
+      for(const [name,title] of i<0?fields:[["itemPickup","Pickup override"],["itemDropoffLocation","Destination"],["itemCommodity","Cargo"],["itemQuantityScu","SCU"],["boxLimit","Max crate"],["itemAssignedZoneId","Zone"]]){
         const el=src.querySelector('[name="'+name+'"]');
-        if(!el||el.type==="hidden")continue;
+        if(!el||el.type==="hidden"||name==="itemAssignedZoneId"&&s.ship)continue;
         const input=edits.get(el)||el.cloneNode(true);
         if(!edits.has(el))input.value=el.value;
         edits.set(el,input);
         const label=document.createElement("label");
-        label.append(title,input);win.querySelector(".editor").append(label);
+        label.append(title,input);
+        const add=el.closest(".catalog-field")?.querySelector(".catalog-add");
+        if(add){
+          const button=document.createElement("button");
+          button.type="button";button.textContent="+ Add "+input.dataset.catalog;
+          button.onclick=e=>{
+            e.preventDefault();
+            el.addEventListener("change",()=>{input.value=el.value},{once:true});
+            add.click();
+          };
+          label.append(button);
+        }
+        win.querySelector(".editor").append(label);
       }
     }
-    show(-1);
+    show(screen.editLine??-1);delete screen.editLine;
   }
   const link=()=>{q("dialog")?.close();openLink()};
   function tools(){
     const win=popup("Flight tools",'<div class="opts">'+[
-      btn("Classic view",old),...(classic.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link",link),
+      btn("Refresh app",api.refreshAppCache),...(bindings.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link",link),
       btn("Backup & import",()=>{win.close();app.querySelector("#hd-menu").showModal()}),
       ...(s?[btn("Ship settings",settings),btn("Contracts",contracts),btn("Change start",start)]:[]),
       ...(s&&!scan&&!loading?[btn("Crew",()=>{win.close();click("[data-crew]")}),btn("Optimize",b=>api.optimize(s,b))]:[]),
+      ...(s&&!scan&&!loading?[btn("Manage run",manage),btn("Copy debug export",()=>click('[data-action="copy-debug-export"]'))]:[]),
       ...(api.research?[btn("Samples",()=>{win.close();api.research()})]:[])
     ].join("")+'</div>');
+  }
+  function manage(){
+    const win=popup("Manage run",'<div class="opts"><label>Run name<input value="'+esc(s.name)+'"></label>'+
+      btn("Rename",()=>api.renameSession(s.id,win.querySelector("input").value))+
+      btn(s.status==="active"?"Archive run":"Restore run",()=>api.toggleArchive(s.id))+
+      btn("Delete run",()=>api.deleteSession(s.id))+
+      btn("Stop history",()=>pages("Stop history",s.log?.length?s.log.map(v=>esc(v.name+" · "+v.aboard+" SCU · "+new Date(v.time).toLocaleString())):["No stops yet"]))+
+      (!s.ship?btn("Zones",()=>pages("Zones",s.zones.map(z=>btn(esc(z.name),()=>{
+        const edit=popup("Rename zone",'<input value="'+esc(z.name)+'">'+btn("Save",()=>api.renameZone(z.id,edit.querySelector("input").value)));
+      }))))+btn("Auto assign",()=>click('[data-action="auto-assign"]'))+
+      btn("Capacity",()=>{const edit=popup("Capacity · SCU",'<input type="number" min="0" value="'+s.shipCapacityScu+'">'+btn("Save",()=>api.updateShipCapacity(s.id,edit.querySelector("input").value))) }):"")+"</div>");
   }
   function start(){
     const win=popup("Start location",'<select><option value="">Automatic</option>'+state.catalogs.locationOptions.map(n=>`<option ${n===s.startLocation?"selected":""}>${esc(n)}</option>`).join("")+'</select>');
     win.querySelector("select").onchange=e=>api.start(s.id,e.target.value);
   }
   function contracts(){
-    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${btn("Edit",()=>api.navigate("contract",s.id,c.id))}</div>`):["No contracts yet"]);
+    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${btn("Manage",()=>popup(c.contractName||"Contract",btn("Edit",()=>api.navigate("contract",s.id,c.id))+btn("Duplicate",()=>api.duplicateContract(s.id,c.id))+btn("Delete",()=>api.deleteContract(s.id,c.id))))}</div>`):["No contracts yet"]);
   }
   function row(title,sub,amount,fn,zone,style="entry"){
     return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,style);
@@ -223,17 +262,17 @@ export function deck(api){
   const narrow=innerHeight<530||innerWidth<600;
   if(!s){
     left="HaulDeck";title="Active runs";status="Ready";
-    body=list(sessions.map(r=>row(r.name,r.ship||"Manual zones",r.contracts.length+" contracts",()=>api.navigate("dashboard",r.id))),narrow?2:4)||"<h2>Start your first run</h2>";
+    body=list(sessions.map(r=>row((r.status==="active"?"":"Archived · ")+r.name,r.ship||"Manual zones",r.contracts.length+" contracts",()=>api.navigate("dashboard",r.id))),narrow?2:4)||"<h2>Start your first run</h2>";
     legend=btn("Explore Ironclad",()=>click("[data-demo]"));
-    foot=btn("All runs",old)+btn("Tools",tools)+btn("New run +",()=>click('[data-action="new-session"]'),"hot");
+    foot=btn(state.showArchived?"Active only":"All runs",()=>{state.showArchived=!state.showArchived;page=0;api.paint()})+btn("Earnings",()=>popup("Earnings",api.earnings(state.data.sessions)||"No deliveries yet"))+btn("Tools",tools)+btn("New run +",()=>click('[data-action="new-session"]'),"hot");
   }else if(scan){
     status="Scanner";title="Contract scanner";left="Grid preview";
     const draft=api.draft(),valid=!api.validate(draft).length;
-    const panel=classic.querySelector(".capture");
+    const panel=bindings.querySelector(".capture");
     const inspect=()=>{
       const win=popup("Contract scanner",'<div class="scanbox"></div>');
       win.querySelector(".scanbox").append(panel);
-      win.onclose=()=>{if(root.isConnected){classic.querySelector("main").append(panel);win.onclose=null}};
+      win.onclose=()=>{if(root.isConnected){bindings.querySelector("main").append(panel);win.onclose=null}};
     };
     left="Already on route · "+locationList.length;
     legend=btn("All locations",places)+btn("Grid",button=>{
@@ -367,13 +406,19 @@ export function deck(api){
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
       body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · Match stack numbers</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
         controls+
-        list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
+        list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,loadAmountLabel(i,work.loads.get(i.id)),order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
       foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
       body=list(rows.map(i=>row(i.commodity,"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")),zoneFor(i))),narrow?2:4);
-      foot=back+undo+btn("Freight details",details);
+      const freight=bindings.querySelector("#freight");
+      foot=back+undo+btn("Freight details",details)+(freight?btn("Elevator",()=>{
+        const win=popup("Accepted amounts","");
+        win.lastElementChild.append(freight);
+        win.onclose=()=>bindings.querySelector("main").append(freight);
+      }):"")+btn("Unload stack",()=>pages("Unload stack",[...new Set(rows.map(i=>(i.assignedZoneIds||[]).join("|")))].map(key=>
+        btn(esc(rows.filter(i=>(i.assignedZoneIds||[]).join("|")===key).reduce((n,i)=>n+i.loadedScu-i.unloadedScu,0)+" SCU · "+(s.zones.find(z=>z.id===key)?.name||key||"Unassigned")),()=>api.maxUnloadZone(key)))));
     }else{
       body=work.phase==="blocked"?"<h2>No accessible space</h2>":"<h2>Stop complete</h2>";
       foot=back+undo+btn("Continue",()=>go("dashboard"),"hot");
@@ -446,6 +491,7 @@ export function deck(api){
     };
     fit();
   }
+  if(scan&&screen.editLine!==undefined)manual();
   refreshLive=()=>{
     if(!root.isConnected)return;
     const t=telemetry();

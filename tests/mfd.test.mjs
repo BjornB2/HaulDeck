@@ -118,3 +118,10 @@ test("resume loading only during the current pickup visit",()=>{
   s.log.push({name:"New Babbage"});
   assert.equal(stopAction({...stop,name:"New Babbage"},"New Babbage",true,s),"Start loading");
 });
+
+import {loadAmountLabel} from "../assets/mfd.js";
+test("partial loads show current and contracted quantities separately",()=>{
+  assert.equal(loadAmountLabel({quantityScu:4},3),"3 now / 4 SCU total");
+  assert.equal(loadAmountLabel({quantityScu:5},3),"3 now / 5 SCU total");
+  assert.equal(loadAmountLabel({quantityScu:5},5),"5 SCU");
+});
