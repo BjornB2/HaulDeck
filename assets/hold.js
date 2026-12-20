@@ -384,3 +384,11 @@ export function planHold(session,stops,first="") {
   planCache.set(session,{stops,first,result});
   return result;
 }
+
+export function predicted(scu,max){
+  const result={};
+  for(const [size] of crates)if(size<=max){
+    result[size]=Math.floor(scu/size);scu%=size;
+  }
+  return result;
+}

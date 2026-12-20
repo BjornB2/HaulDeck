@@ -1,13 +1,7 @@
-import {crates} from "./hold.js?v=90";
-import {startWorker} from "./capture.js?v=83";
+import {crates,predicted} from "./hold.js?v=92";
+import {startWorker} from "./capture.js?v=92";
 
-export function predicted(scu,max){
-  const result={};
-  for(const [size] of crates)if(size<=max){
-    result[size]=Math.floor(scu/size);scu%=size;
-  }
-  return result;
-}
+export {predicted};
 async function records(entry){
   const db=await new Promise((resolve,reject)=>{
     const req=indexedDB.open("hauldeck-observations",1);

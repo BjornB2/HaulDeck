@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=90";
-import {draw,entryRotation,shipControls} from "./map.js?v=90";
-import {cargo,aboard,planHold} from "./hold.js?v=90";
-import {activeVisit,localPlan} from "./stop.js?v=90";
+import {predicted} from "./samples.js?v=92";
+import {draw,entryRotation,shipControls} from "./map.js?v=92";
+import {cargo,aboard,planHold} from "./hold.js?v=92";
+import {activeVisit,localPlan} from "./stop.js?v=92";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=90";
+import {assess} from "./assessment.js?v=92";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -251,8 +251,12 @@ export function deck(api){
       const save=()=>api.save(s.id,screen.contractId);
       foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
     }else{
-      const names=locationList.map(n=>row(n,"Already planned",stops.filter(v=>v.name===n).length+"×",places));
-      body='<small>Already on route · '+locationList.length+' locations</small>'+ (list(names,narrow?2:3)||'<h2>Capture one offer</h2>')+
+      const names=locationList.map(n=>{
+        const visits=stops.filter(v=>v.name===n).length;
+        return btn("<span>"+esc(n)+"</span><em>"+(visits>1?visits+"× ":"")+"›</em>",places,"entry route-place");
+      });
+      const limit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
+      body='<small>Already on route · '+locationList.length+' locations</small>'+ (list(names,limit)||'<h2>Capture one offer</h2>')+
         '<small data-read>Paste an image or choose a screenshot</small>'+btn("Choose image / Review",inspect);
       foot=btn("Back",()=>go("dashboard"))+btn("Manual",manual)+btn("Skip",skip)+capture();
       const sync=()=>{

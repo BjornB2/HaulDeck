@@ -70,3 +70,5 @@ body.deck-open .app-shell{display:none!important}
 #deck .lineinfo .stack-badge{margin-right:.6em}
 #deck .stack-link{display:inline-flex;align-items:center;text-align:left}
 #deck .hd-pop strong,#deck footer [data-arrive]{white-space:normal;overflow-wrap:anywhere}
+
+#deck .readout .entry.route-place{padding:.37em .65em;font-size:.95em;line-height:1.15}

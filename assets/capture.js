@@ -1,3 +1,4 @@
+import {predicted} from "./hold.js?v=92";
 let capture;
 let worker;
 
@@ -288,7 +289,43 @@ export async function startWorker() {
   return w;
 }
 
+// Full-size containers can be transferred to the final pickup without
+// changing the count, so only try 1..limit SCU for each earlier pickup.
+export function splitSummary({items,splits,pickupLocation}){
+  const unknown=new Set(splits.flatMap(g=>g.indices));
+  const count=(n,max)=>Object.values(predicted(n,max)).reduce((a,b)=>a+b,0);
+  let min=0,max=0,scu=0;
+  items.forEach((item,i)=>{
+    if(unknown.has(i))return;
+    const n=count(item.quantityScu,item.boxLimit||32);
+    min+=n;max+=n;scu+=item.quantityScu;
+  });
+  for(const {indices,total} of splits){
+    const limit=items[indices[0]].boxLimit||32;
+    const memo=new Map();
+    function bounds(n,k){
+      if(k===1){const c=count(n,limit);return [c,c]}
+      const key=n+"/"+k;
+      if(memo.has(key))return memo.get(key);
+      let lo=Infinity,hi=0;
+      for(let i=1;i<=Math.min(limit,n-k+1);i++){
+        const [a,b]=bounds(n-i,k-1),c=count(i,limit);
+        lo=Math.min(lo,a+c);hi=Math.max(hi,b+c);
+      }
+      memo.set(key,[lo,hi]);
+      return [lo,hi];
+    }
+    const [lo,hi]=bounds(total,indices.length);
+    min+=lo;max+=hi;scu+=total;
+  }
+  const stops=new Set(items.map(i=>i.pickupLocation||pickupLocation)).size;
+  return scu+" SCU · "+stops+" pickups · Est. "+min+(max===min?"":"–"+max)+" containers";
+}
+
 function renderSplits(panel,draft,onApply){
+  const summary=document.createElement("strong");
+  summary.textContent=splitSummary(draft);
+  panel.append(summary);
   const apply=document.createElement("button");
   apply.textContent="Apply "+draft.items.length+" cargo lines";
   apply.onclick=onApply;
@@ -365,7 +402,7 @@ export function bindCapture(catalog, file, applyDraft) {
         suggestions.append(note);
       }
       if(draft.splits.length&&!job.applied){
-        status.textContent="Only totals are shown in-game. Enter SCU per pickup. The last amount is calculated.";
+        status.textContent="This offer hides SCU per pickup. Close and choose Skip, or enter known amounts for each commodity. The last pickup is calculated.";
         renderSplits(suggestions,draft,()=>applyDraft(job,true));
         return;
       }

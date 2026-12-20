@@ -171,3 +171,11 @@ test("Wrapped or unreadable SCU units preserve both Quartz delivery counters",()
   assert.deepEqual(readContract("ACCEPTED (1/10)\n"+objectives,catalog).scu,["44","42"]);
   assert.deepEqual(readContract("ACCEPTED (1/10)\nDeliver Waste to Orison: 3/17",catalog).scu,["17"]);
 });
+
+import {splitSummary} from "../assets/capture.js";
+test("Port Tressler offer estimates split Waste and Scrap without assuming pickup amounts",()=>{
+  const items=["Sakura","S4LD13","S4LD01","Sakura"].map(pickupLocation=>({pickupLocation,boxLimit:4,quantityScu:null}));
+  const splits=[{indices:[0,1],total:5},{indices:[2,3],total:6}];
+  assert.equal(splitSummary({items,splits}),"11 SCU · 3 pickups · Est. 4–7 containers");
+  assert.ok(items.every(i=>i.quantityScu===null));
+});
