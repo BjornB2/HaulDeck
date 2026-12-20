@@ -1,4 +1,4 @@
-import {predicted} from "./hold.js?v=97";
+import {predicted} from "./hold.js?v=99";
 let capture;
 let worker;
 

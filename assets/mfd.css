@@ -89,3 +89,7 @@ body.deck-open .app-shell{display:none!important}
 .hd-pop:has(.run-grid){width:min(60rem,94vw)}
 .run-grid{height:min(48dvh,30rem);pointer-events:none}
 .run-grid svg{width:100%;height:100%}
+#deck .route-stop[aria-current=step]{border-color:var(--amber);box-shadow:inset 3px 0 var(--amber);background:#293b3c}
+#deck .stop-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#deck .stop-name+span{flex:none}
+#deck .legend button:disabled{opacity:.35}

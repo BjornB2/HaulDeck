@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=98";
-import {draw,entryRotation,shipControls} from "./map.js?v=97";
-import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=97";
-import {activeVisit,localPlan} from "./stop.js?v=97";
+import {predicted} from "./samples.js?v=99";
+import {draw,entryRotation,shipControls} from "./map.js?v=99";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=99";
+import {activeVisit,localPlan} from "./stop.js?v=99";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=97";
+import {assess} from "./assessment.js?v=99";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -347,27 +347,39 @@ export function deck(api){
   }else{
     title="Route · "+stops.length+" stops";
     const report=s.ship&&stops.length?assess(s,stops,new Set(),true):null;
-    function preview(index,angle=0){
+    const routeLimit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
+    const stopOptions=(v,i)=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+
+      btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name)));
+    const routeRows=stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",
+      Math.ceil(v.estimate/60)+" min",()=>report?preview(i):stopOptions(v,i),null,"entry route-stop"));
+    let selected=-1;
+    function preview(index){
+      selected=index;
       const stop=stops[index],frame=report.frames[index];
       const problem=report.failedIndex>=0&&index>=report.failedIndex;
-      const message=problem?"Stop "+(report.failedIndex+1)+" · "+report.failedAt+" · "+report.status:
-        report.incomplete?"Route incomplete · Check remaining cargo":"Estimated fit · Whole run";
-      popup("After stop "+(index+1)+" / "+stops.length+" · "+stop.name,
-        '<small class="'+(problem||report.incomplete?"amber":"mint")+'">'+esc(message)+'</small>'+
-        (frame?'<div class="run-grid">'+draw(frame,s,mode,-1,(entryRotation(s)+angle)%4)+'</div><small>'+
-          (problem?"Partial grid":"Loaded "+stop.loadScu+" · Unloaded "+stop.unloadScu)+" · "+
-          frame.boxes.reduce((sum,b)=>sum+b.size,0)+" / "+s.shipCapacityScu+" SCU shown</small>":
-          "<p>Resolve the earlier loading problem to preview this stop.</p>")+
-        '<div class="between">'+(index?btn("‹ Previous",()=>preview(index-1,angle)):"")+
-        (frame?btn("Rotate ↻",()=>preview(index,(angle+1)%4)):"")+
-        (index+1<stops.length?btn("Next stop ›",()=>preview(index+1,angle)):"")+"</div>");
+      plan=frame;
+      const info=problem?"Stop "+(report.failedIndex+1)+" · "+report.status:
+        frame.boxes.reduce((sum,b)=>sum+b.size,0)+" / "+s.shipCapacityScu+" SCU";
+      q(".pane .bar").innerHTML='<span class="stop-name">'+esc("After "+(index+1)+" · "+stop.name)+'</span><span class="amber">'+esc(info)+'</span>';
+      q(".visual").innerHTML=frame?visual():"<div class='welcome'>Resolve the earlier loading issue first.</div>";
+      if(!q("[data-prev]"))q(".legend").innerHTML=nav;
+      q("[data-prev]").disabled=index===0;
+      q("[data-next-stop]").disabled=index===stops.length-1;
+      q("[data-preview-options]").textContent="Stop "+(index+1)+" / "+stops.length+" · Options";
+      page=Math.floor(index/routeLimit);
+      q(".readout").innerHTML=list(routeRows,routeLimit)+actionsBar;
+      root.querySelectorAll(".route-stop")[index%routeLimit].setAttribute("aria-current","step");
+      q("[data-status]").textContent=problem?"Preview · Issue":"Preview";
     }
-    const routeLimit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
-    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+(report?btn("Preview grid after stop",()=>preview(i)):"")+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))),null,"entry route-stop")),routeLimit)||
+    const nav=btn("‹ Prev",()=>preview(selected-1),"","data-prev")+
+      btn("Stop options",()=>stopOptions(stops[selected],selected),"","data-preview-options")+
+      btn("↻",()=>{rotation++;preview(selected)})+btn("Exit",()=>api.paint())+btn("Next ›",()=>preview(selected+1),"","data-next-stop");
+    body=list(routeRows,routeLimit)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
     const verdict=report?.failedAt?"Issue at stop "+(report.failedIndex+1):report?.incomplete?"Incomplete route":"Run fits (est.)";
-    body+='<div class="between run-actions">'+btn("Contracts · "+s.contracts.length,contracts)+
+    const actionsBar='<div class="between run-actions">'+btn("Contracts · "+s.contracts.length,contracts)+
       (report?btn(verdict+" · Preview ›",()=>preview(Math.max(0,report.failedIndex)),report.incomplete?"amber":"mint"):"")+"</div>";
+    body+=actionsBar;
     foot=btn("Ship",settings)+btn("Add manually",()=>{scanner();app.querySelector("#deck [data-manual]")?.click()})+btn("Contract scanner",scanner,"hot")+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");
   }
   const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;

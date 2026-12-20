@@ -226,7 +226,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
         const usable=Math.min(D,limit-offset(bay));
         for(let t=0;t<=usable-d;t++) for(let a=0;a<=(deep?W-w:H-h);a++) for(let b=0;b<=(deep?H-h:W-w);b++) {
           const col=deep?a:b,z=deep?b:a;
-          const right=deep && extended && index%2===1;
+          const right=extended && index%2===1;
           const x=right?W-w-col:col;
           const depth=deep?usable-d-t:t;
           const y=session.reverse?D-d-depth:depth;
@@ -317,6 +317,7 @@ function alignStacks(plan){
           : -Math.min(...g.boxes.map(b=>b.x));
       }
     }
+    if(stacks.some(g=>g.shift>0&&g.boxes.some(b=>b.phase==="next"))&&pinnedInFront)continue;
     bay.cells.fill(null);
     for(const pad of bay.margin)pad.clear();
     for(const g of stacks)for(const box of g.boxes){
@@ -386,6 +387,20 @@ export function planHold(session,stops,first="") {
       alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
   if(session.ship==="Drake Ironclad"&&!session.reverse&&preferred)alignStacks(plan);
+  // With confirmed cargo the shortest depth can put the next stack across
+  // the aisle. Prefer a clear lane near the same wall, keeping a cell free.
+  if(session.ship==="Drake Ironclad"&&!session.reverse&&session.spacing!=="Comfort"&&
+      plan.gap>1&&plan.boxes.some(b=>b.phase==="loaded")){
+    const separation=p=>p.boxes.reduce((sum,b)=>sum+(b.phase==="next"&&b.bay===1?
+      (p.bays[1].w-b.x-b.w)*b.size:0),0);
+    if(separation(plan)){
+      const alt=layout(1);
+      alignStacks(alt);
+      const volume=p=>p.boxes.filter(b=>b.phase==="next"&&b.bay===1).reduce((n,b)=>n+b.size,0);
+      if(!alt.blocked&&!alt.missing&&alt.hard<=plan.hard&&volume(alt)===volume(plan)&&
+          separation(alt)<separation(plan))plan=alt;
+    }
+  }
   const result={...plan,preferred};
   planCache.set(session,{stops,first,result});
   return result;

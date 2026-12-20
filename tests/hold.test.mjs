@@ -504,3 +504,18 @@ test("shared goods going to different destinations block combined loading and sw
   assert.equal(activeVisit(s,stops,"Hub","").combined,false);
   assert.deepEqual(s,before);
 });
+
+test("Ironclad keeps a free lane alongside pinned stacks near the ramp",()=>{
+  const s=run("Drake Ironclad",[4,4,5]);
+  const items=s.contracts[0].items;
+  items.forEach((item,i)=>{item.boxLimit=4;item.loadedScu=i===2?0:4});
+  s.pins=[0,1].map(i=>({bay:1,id:items[i].id,name:"Stop "+i,x:4,y:i*9,z:0,w:2,d:2,h:1,size:4}));
+  const stops=[{name:"Hub",loadScu:5,loads:[{id:items[2].id,amount:5}]},
+    ...items.map((item,i)=>({name:item.dropoffLocation,unloadScu:item.quantityScu,sequence:i+2,loads:[]}))];
+  const p=planHold(s,stops);
+  checkGeometry(p);
+  assert.equal(p.missing,0);
+  assert.equal(p.blocked,false);
+  assert.deepEqual(p.boxes.filter(b=>b.phase==="loaded").map(b=>[b.x,b.y]),[[4,0],[4,9]]);
+  assert.ok(p.boxes.some(b=>b.phase==="next"&&b.bay===1&&b.x===1&&b.y===0));
+});

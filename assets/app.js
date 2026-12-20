@@ -1,15 +1,15 @@
-import {deck,updateDeck} from "./mfd.js?v=98";
-import {assess} from "./assessment.js?v=97";
-import {samples} from "./samples.js?v=98";
+import {deck,updateDeck} from "./mfd.js?v=99";
+import {assess} from "./assessment.js?v=99";
+import {samples} from "./samples.js?v=99";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=97";
-import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=97";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=97";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=97";
+import {readBackup} from "./backup.js?v=99";
+import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=99";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=99";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=99";
 import {homeHero} from "./home.js?v=51";
-import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=98";
+import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=99";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -942,7 +942,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.15",
+    appVersion: "hauldeck-2.4.16",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
