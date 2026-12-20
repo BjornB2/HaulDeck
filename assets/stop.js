@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=85";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=86";
 
 // A visit is scoped to the selected location even once the planner advances.
 export function visit(s,stops,location,priority="") {
@@ -127,6 +127,43 @@ export function activeVisit(s,stops,location,choice=""){
   const loads=combined?work.loads:new Map(contract.items.filter(i=>work.loads.has(i.id)).map(i=>[i.id,work.loads.get(i.id)]));
   return {...work,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
     loadScu:[...loads.values()].reduce((sum,n)=>sum+n,0)};
+}
+
+// Number by first use. Keep the identity and colour of each destination,
+// and leave occupied numbers alone when the route changes.
+export function numberedZones(s,stops,choice=""){
+  if(!s.ship||s.zones.length<2)return s.zones;
+  const items=cargo(s);
+  const fixed=new Set(items.filter(i=>i.loadedScu>0).map(i=>i.dropoffLocation));
+  const open=s.zones.filter(z=>!fixed.has(z.destination));
+  if(open.length<2)return s.zones;
+  const names=new Set();
+  if(stops[0]?.loadScu){
+    const work=activeVisit(s,stops,stops[0].name,choice);
+    const sequence=work.physical?.sequence||[];
+    if(work.combined)sequence.forEach(b=>names.add(b.name));
+    else if(work.contract){
+      for(const c of new Set([work.contract,...work.queue])){
+        const ids=new Set(c.items.map(i=>i.id));
+        for(const box of sequence)if(ids.has(box.id))names.add(box.name);
+      }
+    }
+  }
+  const byId=new Map(items.map(i=>[i.id,i.dropoffLocation]));
+  const unload=new Map(stops.filter(v=>v.unloadScu).map(v=>[v.name,v.sequence]));
+  for(const stop of stops){
+    const destinations=stop.loads.map(l=>byId.get(l.id));
+    destinations.sort((a,b)=>(unload.get(b)||0)-(unload.get(a)||0));
+    destinations.forEach(name=>names.add(name));
+  }
+  const slots=open.map(z=>z.sortOrder).sort((a,b)=>a-b);
+  const rank=new Map([...names].map((name,i)=>[name,i]));
+  open.sort((a,b)=>(rank.get(a.destination)??Infinity)-(rank.get(b.destination)??Infinity)||a.sortOrder-b.sortOrder);
+  const numbers=new Map(open.map((z,i)=>[z,slots[i]]));
+  return s.zones.map(z=>{
+    const n=numbers.get(z);
+    return n===undefined||n===z.sortOrder?z:{...z,sortOrder:n,name:"Stack "+(n+1)};
+  });
 }
 
 export function loadContract(s,stops,location,id,choice=""){

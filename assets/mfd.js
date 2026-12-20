@@ -1,8 +1,8 @@
-import {draw,entryRotation,shipControls} from "./map.js?v=85";
-import {cargo,aboard,planHold} from "./hold.js?v=85";
-import {activeVisit,localPlan} from "./stop.js?v=85";
+import {draw,entryRotation,shipControls} from "./map.js?v=86";
+import {cargo,aboard,planHold} from "./hold.js?v=86";
+import {activeVisit,localPlan} from "./stop.js?v=86";
 import {captureNow,captureState,openLink} from "./link.js?v=83";
-import {assess} from "./assessment.js?v=85";
+import {assess} from "./assessment.js?v=86";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;

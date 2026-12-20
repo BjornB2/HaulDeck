@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=85";
-import {assess} from "./assessment.js?v=85";
-import {samples} from "./samples.js?v=85";
+import {deck,updateDeck} from "./mfd.js?v=86";
+import {assess} from "./assessment.js?v=86";
+import {samples} from "./samples.js?v=86";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=83";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=85";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=85";
-import {visit,activeVisit,loadContract} from "./stop.js?v=85";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=85";
+import {readBackup} from "./backup.js?v=86";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=86";
+import {visit,activeVisit,loadContract,numberedZones} from "./stop.js?v=86";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=86";
 import {homeHero} from "./home.js?v=51";
 import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=83";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -294,6 +294,8 @@ function validateDraft(draft) {
 
 function render() {
   const session = getCurrentSession();
+  if(session?.ship&&session.zones.length>1)
+    session.zones=numberedZones(session,routeFor(session),state.screen.name==="load"?state.screen.pickupChoice:"");
   app.innerHTML = `
     <div class="app-shell">
       ${renderTopbar(session)}
@@ -935,7 +937,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.2",
+    appVersion: "hauldeck-2.4.3",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1956,7 +1958,9 @@ function trial(s,draft){
   const id=state.screen.contractId;
   const contract=id?updateContract(s.contracts.find(c=>c.id===id),draft):createContract(draft);
   const contracts=id?s.contracts.map(c=>c.id===id?contract:c):[contract,...s.contracts];
-  return {contract,candidate:autoAssignZones({...s,contracts},{touch:false})};
+  const candidate=autoAssignZones({...s,contracts},{touch:false});
+  if(candidate.ship)candidate.zones=numberedZones(candidate,routeFor(candidate));
+  return {contract,candidate};
 }
 function quantum(t,first){
   if(!t?.destination)return "";

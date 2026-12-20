@@ -85,7 +85,10 @@ export function assignSections(s, colors) {
     if (zones.some(z=>z.destination===name)) continue;
     let index=0;
     while(zones.some(z=>z.sortOrder===index)) index++;
-    zones.push({id:"section_"+index,name:"Stack "+(index+1),destination:name,sortOrder:index,color:colors[index%colors.length]});
+    let key=index;
+    while(zones.some(z=>z.id==="section_"+key))key++;
+    const color=colors.find(c=>!zones.some(z=>z.color===c))||colors[index%colors.length];
+    zones.push({id:"section_"+key,name:"Stack "+(index+1),destination:name,sortOrder:index,color});
   }
   return {...s, zones, contracts:s.contracts.map(c=>({...c,items:c.items.map(item=>{
     const id=zones.find(z=>z.destination===item.dropoffLocation)?.id;

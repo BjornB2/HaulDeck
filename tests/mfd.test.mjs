@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {stackList,stopAction} from "../assets/mfd.js";
-import {activeVisit,localPlan,loadContract} from "../assets/stop.js";
+import {activeVisit,localPlan,loadContract,numberedZones} from "../assets/stop.js";
 import {assignSections,planHold} from "../assets/hold.js";
 
 test("Port Tressler shows only local cargo, with later stacks listed and no run edits",()=>{
@@ -32,9 +32,16 @@ test("Port Tressler shows only local cargo, with later stacks listed and no run 
   assert.equal(local[3].state,"Other load at Port Tressler");
   assert.equal(local[3].lines[0].origin,port);
   assert.deepEqual(rows.slice(1).map(r=>r.state),["Bay B · Far end","Bay B · Middle","Bay B · Ramp end"]);
-  const loaded=loadContract(session,stops,port,"small","small");
+  const numbered={...session,zones:numberedZones(session,stops)};
+  const order=s=>s.zones.slice().sort((a,b)=>a.sortOrder-b.sortOrder).map(z=>z.destination);
+  assert.deepEqual(order(numbered),["McGrath","Cantwell","New Babbage","Everus Harbor"]);
+  assert.equal(order({...session,zones:numberedZones(session,stops,"mixed")})[0],"New Babbage");
+  const loaded=loadContract(numbered,stops,port,"small","small");
   const pins=structuredClone(loaded.pins);
   const remaining=[{...stops[0],loads:stops[0].loads.slice(-1),loadScu:94},...stops.slice(1)];
+  const reordered=numberedZones(loaded,[stops[4],...remaining]);
+  for(const z of numbered.zones.filter(z=>z.sortOrder<2))
+    assert.deepEqual(reordered.find(r=>r.destination===z.destination),z);
   const next=planHold(loaded,remaining);
   assert.deepEqual(next.boxes.filter(b=>b.phase==="loaded"),pins.sort((a,b)=>a.z-b.z));
   assert.equal(Math.min(...next.boxes.filter(b=>b.id==="Quartz").map(b=>b.y)),0);
