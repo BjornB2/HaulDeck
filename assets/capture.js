@@ -192,7 +192,7 @@ async function scanBoard(img,engine,job,catalog){
   const board={objectives,details,reward,heading};
   const first=objectiveDraft(board,catalog);
   {
-    const retry=await region(.64,.28,.28,.45,"6",true);
+    const retry=await region(.635,.28,.30,.48,"6",true);
     const counts=text=>["deliver","collect"].map(word=>(text.match(new RegExp("\\b"+word+"\\b","gi"))||[]).length);
     const before=counts(objectives);
     if(counts(retry).every((n,i)=>n===before[i])){
@@ -211,7 +211,7 @@ async function scanBoard(img,engine,job,catalog){
     }
     board.checkAmounts=compareAmounts(objectives,retry,catalog);
     if(board.checkAmounts&&capture===job){
-      const detail=await region(.64,.28,.28,.45,"6","detail").catch(()=>"");
+      const detail=await region(.635,.28,.30,.48,"6","detail").catch(()=>"");
       const result=resolveAmounts([objectives,retry,detail],board.objectives,catalog);
       board.objectives=result.text;
       board.checkAmounts=result.warning;
@@ -224,7 +224,32 @@ async function scanBoard(img,engine,job,catalog){
 export function resolveAmounts(scans,base,catalog){
   const blocks=deliveryBlocks(base),reads=scans.map(deliveryBlocks);
   const fallback={text:base,warning:"Verify SCU · Inconsistent objectives"};
-  if(!blocks.length||reads.some(rows=>rows.length!==blocks.length))return fallback;
+  if(!blocks.length)return fallback;
+  if(reads.some(rows=>rows.length!==blocks.length)){
+    // Only recover missing lines if two passes agree on every cargo field,
+    // including the shorter scan's existing rows.
+    const signature=text=>{
+      const d=objectiveDraft({objectives:text},catalog);
+      if(!d||d.splits.length||d.review.length)return null;
+      return d.items.map(r=>JSON.stringify([r.commodity,r.pickupLocation||d.pickupLocation,r.dropoffLocation,r.quantityScu]));
+    };
+    const prior=signature(base),full=Math.max(...reads.map(rows=>rows.length));
+    const a=reads.findIndex(rows=>rows.length===full);
+    const b=reads.findIndex((rows,i)=>i!==a&&rows.length===full);
+    if(prior&&full>blocks.length&&b>=0){
+      const rows=signature(scans[a]);
+      if(rows&&JSON.stringify(rows)===JSON.stringify(signature(scans[b]))){
+        const remaining=rows.slice();
+        for(const row of prior){
+          const index=remaining.indexOf(row);
+          if(index<0)return fallback;
+          remaining.splice(index,1);
+        }
+        if(remaining.length)return {text:scans[a],warning:"Check extra cargo · "+full+" deliveries in 2 scans"};
+      }
+    }
+    return fallback;
+  }
   const messages=[];
   const selected=blocks.map((block,i)=>{
     const parse=objectives=>objectiveDraft({objectives},catalog);

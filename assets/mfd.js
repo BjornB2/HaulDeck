@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=99";
+import {predicted} from "./samples.js?v=100";
 import {draw,entryRotation,shipControls} from "./map.js?v=99";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=99";
 import {activeVisit,localPlan} from "./stop.js?v=99";
@@ -313,7 +313,7 @@ export function deck(api){
         const ids=new Set(c.items.filter(item=>(item.pickupLocation||c.pickupLocation)===location).map(item=>item.id));
         const loads=work.physical?.sequence||first.loads;
         const here=loads.reduce((n,r)=>n+(ids.has(r.id)?r.size??r.amount:0),0);
-        return (i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+here+" SCU here";
+        return (i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+here+" SCU here"+(here<c.quantityScu?" / "+c.quantityScu+" total":"");
       });
       const pick=id=>{
         if(id==="*")screen.previousPickup=work.contract.id;

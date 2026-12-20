@@ -230,3 +230,12 @@ test("third OCR pass resolves 6/8/8 only for matching freight",()=>{
   assert.match(resolveAmounts([6,8,9].map(read),read(6),catalog).warning,/Check/);
   assert.equal(resolveAmounts([read(6),read(8),read(8).replace("Levski","Orison")],read(6),catalog).text,read(6));
 });
+
+test("two full scans can recover a missing 3 SCU delivery without discarding existing cargo",()=>{
+  const short="Deliver Waste to Port Tressler: 0/10 SCU. Collect Waste from Levski.";
+  const full=short+" Deliver Copper to Orison: 0/3 SCU. Collect Copper from Port Tressler.";
+  const result=resolveAmounts([short,full,full],short,catalog);
+  assert.equal(objectiveDraft({objectives:result.text},catalog).items.reduce((n,r)=>n+r.quantityScu,0),13);
+  assert.equal(resolveAmounts([short,full,short],short,catalog).text,short);
+  assert.equal(resolveAmounts([short,full,full.replace("/3","/4")],short,catalog).text,short);
+});
