@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=101";
-import {draw,entryRotation,shipControls} from "./map.js?v=99";
-import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=99";
-import {activeVisit,localPlan} from "./stop.js?v=99";
+import {predicted} from "./samples.js?v=102";
+import {draw,entryRotation,shipControls} from "./map.js?v=102";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=102";
+import {activeVisit,localPlan} from "./stop.js?v=102";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=99";
+import {assess} from "./assessment.js?v=102";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -45,6 +45,7 @@ function bayHint(session,plan,boxes){
   if(index>1||boxes.some(b=>b.bay!==index))return "";
   const bay=plan.bays[index];
   const start=Math.min(...boxes.map(b=>b.y)),end=Math.max(...boxes.map(b=>b.y+b.d));
+  if(boxes.some(b=>b.sideAccess))return bay.label+" · Via aisle";
   if(end-start>bay.d*.65)return "";
   const center=(start+end)/2;
   return bay.label+" · "+(center<bay.d/3?"Ramp end":center>2*bay.d/3?"Far end":"Middle");
@@ -238,7 +239,7 @@ export function deck(api){
     const skip=()=>{api.clear();scanner()};
     const rescan=screen.rescan;
     const target=rescan&&s.contracts.find(c=>c.id===screen.contractId);
-    if(rescan)title="Rescan contract";
+    if(rescan)title="Rescan amounts";
     const cancel=()=>api.finishRescan(false);
     if(rescan?.result){
       const {items,total,error}=rescan.result;
@@ -252,7 +253,7 @@ export function deck(api){
         esc((i.pickupLocation||target.pickupLocation)+" → "+i.dropoffLocation+" · "+difference(i))))),narrow?1:3);
       if(rescan.warning)body+='<small class="amber">'+esc(rescan.warning)+'</small>';
       body+=btn("View scan",inspect);
-      foot=btn("Cancel",cancel)+btn("Scan again",again)+(changed?btn("Apply corrections",()=>api.finishRescan(true),"hot"):
+      foot=btn("Cancel",cancel)+btn("Scan again",again)+(changed?btn("Update amounts",()=>api.finishRescan(true),"hot"):
         error?"":btn("No changes · Back",cancel));
     }else if(valid&&!rescan){
       const {candidate,contract}=api.candidate(s,draft);
@@ -360,7 +361,7 @@ export function deck(api){
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
-      foot=back+undo+(!work.combined?btn("Rescan contract",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+      foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
       body=list(rows.map(i=>row(i.commodity,"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")),zoneFor(i))),narrow?2:4);
       foot=back+undo+btn("Freight details",details);

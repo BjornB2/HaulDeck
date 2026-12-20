@@ -1,4 +1,4 @@
-import {crates,maxCrate,cargo,planHold} from "./hold.js?v=99";
+import {crates,maxCrate,cargo,planHold} from "./hold.js?v=102";
 
 // Replay an entire proposed itinerary on a copy. Pins survive each leg until delivery.
 export function assess(session,route,focus=new Set(),preview=false){

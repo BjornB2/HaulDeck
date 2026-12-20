@@ -1,4 +1,4 @@
-import {predicted} from "./hold.js?v=99";
+import {predicted} from "./hold.js?v=102";
 let capture;
 let worker;
 
@@ -590,7 +590,7 @@ export function bindCapture(catalog, file, applyDraft) {
   update();
 }
 
-// A rescan may change quantities or recover a missing line, never remove progress.
+// Rescan amounts only. Keep the saved cargo identities, order and progress.
 export function reconcileScan(contract,scan){
   const key=(item,parent)=>JSON.stringify([item.commodity,item.pickupLocation||parent.pickupLocation,item.dropoffLocation]
     .map(v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ")));
@@ -602,13 +602,14 @@ export function reconcileScan(contract,scan){
   const incoming=new Map(scan.items.map(i=>[key(i,scan),i]));
   if(existing.size!==contract.items.length||incoming.size!==scan.items.length)
     return {error:"Identical cargo lines. Edit quantities manually."};
-  if([...existing.keys()].some(k=>!incoming.has(k)))return mismatch;
+  if(existing.size!==incoming.size)return {error:"Cargo line count differs. Check the full contract before editing."};
   const items=[];
-  for(const [k,item] of incoming){
-    const old=existing.get(k),quantityScu=item.quantityScu;
+  for(const [k,old] of existing){
+    if(!incoming.has(k))return mismatch;
+    const quantityScu=incoming.get(k).quantityScu;
     if(!Number.isSafeInteger(quantityScu)||quantityScu<1)return {error:"Check missing SCU values."};
-    if(old&&quantityScu<old.loadedScu)return {error:"Scanned amount is below cargo already loaded."};
-    items.push(old?{...old,quantityScu}:{...item,pickupLocation:item.pickupLocation||scan.pickupLocation});
+    if(quantityScu<old.loadedScu)return {error:"Scanned amount is below cargo already loaded."};
+    items.push({...old,quantityScu});
   }
   return {items,total:items.reduce((n,i)=>n+i.quantityScu,0)};
 }

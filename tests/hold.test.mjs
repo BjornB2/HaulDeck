@@ -509,13 +509,32 @@ test("Ironclad keeps a free lane alongside pinned stacks near the ramp",()=>{
   const s=run("Drake Ironclad",[4,4,5]);
   const items=s.contracts[0].items;
   items.forEach((item,i)=>{item.boxLimit=4;item.loadedScu=i===2?0:4});
-  s.pins=[0,1].map(i=>({bay:1,id:items[i].id,name:"Stop "+i,x:4,y:i*9,z:0,w:2,d:2,h:1,size:4}));
+  s.pins=[0,1].map(i=>({bay:1,id:items[i].id,name:"Stop "+i,x:4,y:i*5,z:0,w:2,d:2,h:1,size:4}));
   const stops=[{name:"Hub",loadScu:5,loads:[{id:items[2].id,amount:5}]},
     ...items.map((item,i)=>({name:item.dropoffLocation,unloadScu:item.quantityScu,sequence:i+2,loads:[]}))];
   const p=planHold(s,stops);
   checkGeometry(p);
   assert.equal(p.missing,0);
   assert.equal(p.blocked,false);
-  assert.deepEqual(p.boxes.filter(b=>b.phase==="loaded").map(b=>[b.x,b.y]),[[4,0],[4,9]]);
+  assert.deepEqual(p.boxes.filter(b=>b.phase==="loaded").map(b=>[b.x,b.y]),[[4,0],[4,5]]);
   assert.ok(p.boxes.some(b=>b.phase==="next"&&b.bay===1&&b.x===1&&b.y===0));
+});
+
+test("Ironclad moves stack four through the aisle into the wide opening between loaded stacks",()=>{
+  const s=run("Drake Ironclad",[4,4,4,5]);
+  const items=s.contracts[0].items;
+  items.forEach((item,i)=>{item.boxLimit=4;item.loadedScu=i===3?0:4});
+  s.pins=[0,6,18].map((y,i)=>({bay:1,id:items[i].id,name:items[i].dropoffLocation,x:4,y,z:0,w:2,d:2,h:1,size:4}));
+  const stops=[{name:"Hub",loadScu:5,loads:[{id:items[3].id,amount:5}]},
+    ...items.map((item,i)=>({name:item.dropoffLocation,unloadScu:item.quantityScu,sequence:i+2,loads:[]}))];
+  const p=planHold(s,stops);
+  checkGeometry(p);
+  assert.deepEqual(p.boxes.filter(b=>b.phase==="loaded").map(b=>b.y),[0,6,18]);
+  const moved=p.boxes.filter(b=>b.phase==="next");
+  assert.equal(moved.reduce((n,b)=>n+b.size,0),5);
+  assert.ok(moved.every(b=>b.sideAccess&&b.x>=4&&b.y>=12&&b.y+b.d<=14));
+  const loaded=loadContract(s,stops,"Hub","contract");
+  const after=planHold(loaded,stops.slice(1));
+  assert.equal(after.blocked,false);
+  assert.deepEqual(after.boxes.filter(b=>b.sideAccess).map(b=>b.y),moved.map(b=>b.y));
 });

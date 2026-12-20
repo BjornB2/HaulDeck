@@ -259,7 +259,12 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
   for(const line of tracks.values()){
     const depth=box=>distance(bays[box.bay],box.y,box.d);
     line.sort((a,b)=>depth(a)-depth(b));
-    if(line.some((b,i)=>i && line[i-1].order>b.order))blocked=true;
+    if(line.some((b,i)=>i && line[i-1].order>b.order)){
+      // Pinned side-loaded freight can leave via the open aisle in B.
+      const clear=extended&&line.every(b=>b.bay===1&&b.phase==="loaded")&&
+        line.some(b=>b.sideAccess)&&boxes.every(b=>b.bay!==1||b.x>=2);
+      if(!clear)blocked=true;
+    }
   }
   const buffer=bufferSize(bays);
   return {items,bays,boxes,blocked,missing,hard,buffer,gap,entry};
@@ -326,6 +331,44 @@ function alignStacks(plan){
       markCells(bay,box,plan.gap);
     }
   }
+  plan.buffer=bufferSize(plan.bays);
+}
+
+// A short stack can travel straight down the inner aisle, then slide
+// sideways into a clear opening. Require space for the reverse move too.
+function fillWallGap(plan){
+  if(plan.missing||plan.blocked||plan.boxes.some(b=>b.bay===3||b.phase==="later"))return;
+  const bay=plan.bays[1],boxes=plan.boxes.filter(b=>b.bay===1);
+  const fixed=boxes.filter(b=>b.phase==="loaded");
+  if(fixed.some(b=>b.x<2)||new Set(fixed.map(b=>b.name)).size<2)return;
+  const moving=boxes.filter(b=>b.phase==="next"&&!fixed.some(f=>f.name===b.name));
+  if(new Set(moving.map(b=>b.name)).size!==1||moving.some(b=>b.w>2))return;
+  const rest=boxes.filter(b=>!moving.includes(b));
+  if(rest.some(b=>b.x<2)||moving.every(b=>b.x>=bay.w-2))return;
+  const right=Math.max(...moving.map(b=>b.x+b.w));
+  const start=Math.min(...moving.map(b=>b.y));
+  const size=Math.max(...moving.map(b=>b.y+b.d))-start;
+  if(size>4||moving.some(b=>right-b.x>2))return;
+  const occupied=Array.from({length:bay.d},(_,y)=>rest.some(b=>b.y<=y&&y<b.y+b.d));
+  let best=0,target;
+  for(let i=1;i<bay.d;i++){
+    if(!occupied[i-1]||occupied[i])continue;
+    let end=i;
+    while(end<bay.d&&!occupied[end])end++;
+    const free=end-i;
+    if(end===bay.d||free<size+2*Math.max(1,plan.gap)||free<=best)continue;
+    best=free;
+    target=i+Math.floor((free-size)/2);
+  }
+  if(target===undefined)return;
+  for(const box of moving){
+    box.x+=bay.w-right;
+    box.y+=target-start;
+    box.sideAccess=true;
+  }
+  bay.cells.fill(null);
+  for(const pad of bay.margin)pad.clear();
+  for(const box of boxes)markCells(bay,box,plan.gap);
   plan.buffer=bufferSize(plan.bays);
 }
 
@@ -401,6 +444,7 @@ export function planHold(session,stops,first="") {
           separation(alt)<separation(plan))plan=alt;
     }
   }
+  if(session.ship==="Drake Ironclad"&&!session.reverse&&preferred)fillWallGap(plan);
   const result={...plan,preferred};
   planCache.set(session,{stops,first,result});
   return result;
