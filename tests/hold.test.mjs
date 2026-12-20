@@ -449,3 +449,18 @@ test("111 SCU with an 8 SCU contract limit keeps the actual remainder",()=>{
   assert.deepEqual(p.boxes.map(b=>b.size),[...Array(13).fill(8),4,2,1]);
   assert.ok(p.boxes.every(b=>b.bay===1));
 });
+
+test("Ironclad spreads three small stacks along the same outer wall",()=>{
+  const s=run("Drake Ironclad",[9,14,12]);
+  for(const item of s.contracts[0].items)item.boxLimit=4;
+  const p=plan(s);
+  checkGeometry(p);
+  assert.equal(p.missing,0);
+  assert.equal(p.blocked,false);
+  const bay=p.bays[1];
+  for(const item of s.contracts[0].items){
+    const stack=p.boxes.filter(b=>b.id===item.id);
+    assert.ok(stack.every(b=>b.bay===1));
+    assert.equal(Math.max(...stack.map(b=>b.x+b.w)),bay.w);
+  }
+});

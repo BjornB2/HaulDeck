@@ -1,4 +1,4 @@
-import {crates} from "./hold.js?v=86";
+import {crates} from "./hold.js?v=90";
 import {startWorker} from "./capture.js?v=83";
 
 export function predicted(scu,max){

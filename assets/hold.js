@@ -270,7 +270,7 @@ function markCells(b,box,gap){
 const bufferSize=bays=>bays.reduce((n,b)=>n+b.margin.filter((m,p)=>m.size&&!b.cells[p]).length*b.h,0);
 
 // Spread complete destination stacks only after choosing a feasible layout.
-// A translation along the bay preserves support and side-wall alignment.
+// Translate whole stacks to preserve the support beneath every crate.
 function alignStacks(plan){
   if(plan.missing||plan.blocked)return;
   for(const bay of plan.bays.slice(0,2)){
@@ -298,9 +298,23 @@ function alignStacks(plan){
       cursor+=depth;
     }
     if(stacks.some(g=>g.shift&&g.boxes.some(b=>b.phase==="loaded")))continue;
+    // A/B share approach lanes with C/D. Keep those lanes intact when
+    // occupied, and never put a new stack behind confirmed freight.
+    const clearRear=!plan.boxes.some(b=>b.bay===bay.index+2);
+    let pinnedInFront=false;
+    for(const g of stacks){
+      pinnedInFront ||= g.boxes.some(b=>b.phase==="loaded");
+      g.sideShift=0;
+      if(clearRear&&!pinnedInFront){
+        g.sideShift=bay.index===1
+          ? bay.w-Math.max(...g.boxes.map(b=>b.x+b.w))
+          : -Math.min(...g.boxes.map(b=>b.x));
+      }
+    }
     bay.cells.fill(null);
     for(const pad of bay.margin)pad.clear();
     for(const g of stacks)for(const box of g.boxes){
+      box.x+=g.sideShift;
       box.y+=g.shift;
       markCells(bay,box,plan.gap);
     }
