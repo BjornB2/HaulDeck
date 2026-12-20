@@ -1,6 +1,6 @@
-import {deck,updateDeck} from "./mfd.js?v=103";
+import {deck,updateDeck} from "./mfd.js?v=104";
 import {assess} from "./assessment.js?v=103";
-import {samples} from "./samples.js?v=103";
+import {samples} from "./samples.js?v=104";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
@@ -9,7 +9,7 @@ import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold}
 import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=103";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=103";
 import {homeHero} from "./home.js?v=51";
-import { reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=103";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=104";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -54,10 +54,10 @@ document.addEventListener("paste", event => {
   receiveImage(image);
 });
 
-function startRescan(id){
+function startRescan(id,afterOffer=state.screen.rescan?.afterOffer){
   clearCapture();
   const {sessionId}=state.screen;
-  state.screen={name:"contract",sessionId,contractId:id,rescan:{back:{name:"load",sessionId,pickupChoice:id}}};
+  state.screen=rescanScreen(sessionId,id,afterOffer);
   render();
 }
 
@@ -974,7 +974,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.20",
+    appVersion: "hauldeck-2.4.21",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1139,7 +1139,8 @@ async function saveContract(sessionId, contractId) {
   clearCapture();
 
   await saveSession(autoAssignZones({ ...session, contracts, updatedAt: new Date().toISOString() }));
-  state.screen = { name: again?"contract":"dashboard", sessionId };
+  if(again)return startRescan(contract.id,true);
+  state.screen = {name:"dashboard",sessionId};
   render();
 }
 
@@ -1718,7 +1719,7 @@ function getActionLocation() {
 
 function getRouteOrigin(session) {
   const fallback=state.activeLocation||session.routeLocation||session.startLocation;
-  return routeOrigin(fallback,telemetry?.location,state.screen.name==="load"||!!state.screen.rescan);
+  return routeOrigin(fallback,telemetry?.location,state.screen.name==="load"||state.screen.rescan?.back.name==="load");
 }
 
 function getNextRouteLocation(session) {

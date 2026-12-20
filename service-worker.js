@@ -1,10 +1,10 @@
-const CACHE_NAME = "hauldeck-v103";
+const CACHE_NAME = "hauldeck-v104";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./assets/mfd.js?v=103","./assets/mfd.css?v=99","./assets/assessment.js?v=103","./assets/samples.js?v=103",
+  "./assets/mfd.js?v=104","./assets/mfd.css?v=99","./assets/assessment.js?v=103","./assets/samples.js?v=104",
   "./assets/app.css?v=68",
-  "./assets/app.js?v=103",
+  "./assets/app.js?v=104",
   "./assets/freighter.svg",
   "./assets/design.css?v=51",
   "./assets/operations.css?v=76",
@@ -22,7 +22,7 @@ const APP_SHELL = [
 
   "./assets/route-planner.js?v=51",
   "./assets/freight.js?v=51",
-  "./assets/capture.js?v=103",
+  "./assets/capture.js?v=104",
   "./public/ocr/tesseract.esm.min.js",
   "./public/ocr/worker.min.js",
   "./public/ocr/tesseract-core-lstm.wasm.js",

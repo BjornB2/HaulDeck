@@ -261,3 +261,12 @@ test("rescan matches Stims by destination, preserves progress and rejects incomp
   assert.ok(reconcileScan(contract,{...scan,items:[...items,extra]}).error);
   assert.deepEqual(contract,before);
 });
+
+import {rescanScreen} from "../assets/capture.js";
+test("checking Accepted returns to a fresh scanner while a loading rescan returns to the selected contract",()=>{
+  const check=rescanScreen("run","saved",true);
+  assert.equal(check.contractId,"saved");
+  assert.deepEqual(check.rescan.back,{name:"contract",sessionId:"run"});
+  assert.deepEqual(rescanScreen("run","saved",check.rescan.afterOffer),check);
+  assert.deepEqual(rescanScreen("run","saved").rescan.back,{name:"load",sessionId:"run",pickupChoice:"saved"});
+});

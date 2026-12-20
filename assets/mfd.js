@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=103";
+import {predicted} from "./samples.js?v=104";
 import {draw,entryRotation,shipControls} from "./map.js?v=103";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=103";
 import {activeVisit,localPlan} from "./stop.js?v=103";
@@ -239,7 +239,7 @@ export function deck(api){
     const skip=()=>{api.clear();scanner()};
     const rescan=screen.rescan;
     const target=rescan&&s.contracts.find(c=>c.id===screen.contractId);
-    if(rescan)title="Rescan amounts";
+    if(rescan)title=rescan.afterOffer?"Double-check amounts":"Rescan amounts";
     const cancel=()=>api.finishRescan(false);
     if(rescan?.result){
       const {items,total,error}=rescan.result;
@@ -248,13 +248,13 @@ export function deck(api){
       const difference=i=>(old(i)?.quantityScu??"New")+" → "+i.quantityScu+" SCU";
       const changed=items?.some(i=>old(i)?.quantityScu!==i.quantityScu);
       body='<div><small>Check contract · '+esc(target.contractName)+'</small><strong>'+
-        esc(error||target.quantityScu+" → "+total+" SCU")+'</strong></div>';
+        esc(error||(changed?target.quantityScu+" → "+total+" SCU":"Amounts match · "+total+" SCU"))+'</strong></div>';
       if(items)body+=list(items.map(i=>row(i.commodity,i.dropoffLocation,difference(i),()=>popup(i.commodity,
         esc((i.pickupLocation||target.pickupLocation)+" → "+i.dropoffLocation+" · "+difference(i))))),narrow?1:3);
       if(rescan.warning)body+='<small class="amber">'+esc(rescan.warning)+'</small>';
       body+=btn("View scan",inspect);
-      foot=btn("Cancel",cancel)+btn("Scan again",again)+(changed?btn("Update amounts",()=>api.finishRescan(true),"hot"):
-        error?"":btn("No changes · Back",cancel));
+      foot=(changed||error?btn(rescan.afterOffer?"Keep original":"Cancel",cancel):"")+btn("Scan again",again)+(changed?btn("Update amounts",()=>api.finishRescan(true),"hot"):
+        error?"":btn(rescan.afterOffer?"Next offer":"Back to load",cancel,"hot"));
     }else if(valid&&!rescan){
       const {candidate,contract}=api.candidate(s,draft);
       model=candidate;
@@ -308,7 +308,12 @@ export function deck(api){
         body='<div><small>Open Accepted in Star Citizen</small><strong>'+esc(target.contractName)+'</strong><small>'+
           esc(target.quantityScu+" SCU · "+(target.rewardAuec||"—")+" aUEC · "+target.pickupLocation)+'</small></div>'+
           '<small data-read>Open this contract, then capture or paste a screenshot.</small>'+btn("Choose image / Review",inspect);
-        foot=btn("Cancel",cancel)+capture();
+        if(rescan.afterOffer){
+          body='<small class="mint">Added to plan · Optional check</small>'+body+
+            '<small class="amber">Star Citizen can change cargo amounts after you accept. Scan the Accepted contract to check.</small>';
+          foot=btn("Back to route",()=>{api.clear();go("dashboard")})+btn("Skip check",cancel)+
+            btn("Check amounts",captureNow,"hot","data-shoot");
+        }else foot=btn("Cancel",cancel)+capture();
       }
       const sync=()=>{
         if(!root.isConnected)return observer.disconnect();

@@ -613,3 +613,9 @@ export function reconcileScan(contract,scan){
   }
   return {items,total:items.reduce((n,i)=>n+i.quantityScu,0)};
 }
+
+// Retrying a verification must return to the scanner, not start a loading visit.
+export function rescanScreen(sessionId,contractId,afterOffer=false){
+  const back=afterOffer?{name:"contract",sessionId}:{name:"load",sessionId,pickupChoice:contractId};
+  return {name:"contract",sessionId,contractId,rescan:{afterOffer,back}};
+}
