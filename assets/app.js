@@ -1,6 +1,6 @@
-import {deck,updateDeck} from "./mfd.js?v=97";
+import {deck,updateDeck} from "./mfd.js?v=98";
 import {assess} from "./assessment.js?v=97";
-import {samples} from "./samples.js?v=97";
+import {samples} from "./samples.js?v=98";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
@@ -9,7 +9,7 @@ import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold}
 import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=97";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=97";
 import {homeHero} from "./home.js?v=51";
-import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=97";
+import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=98";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -79,7 +79,7 @@ function applyScan(job,explicit){
   };
   job.applied=true;
   job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
-  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,limitUnknown:scan.limitUnknown,scanSnapshot:"pending",warning:job.board?.checkAmounts?"Verify SCU · readings differ":scan.review?.length?"Verify pickup":""};
+  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,limitUnknown:scan.limitUnknown,scanSnapshot:"pending",warning:job.board?.checkAmounts||(scan.review?.length?"Verify pickup":"")};
   render();
   // Compare rendered form values so numeric inputs and select defaults round-trip.
   state.screen.scanSnapshot=JSON.stringify(collectDraftFromForm());
@@ -942,7 +942,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.14",
+    appVersion: "hauldeck-2.4.15",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

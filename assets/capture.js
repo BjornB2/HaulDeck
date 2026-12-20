@@ -160,12 +160,14 @@ async function scanBoard(img,engine,job,catalog){
   const region=async(x,y,w,h,mode="6",retry=false)=>{
     if(capture!==job)return "";
     const c=document.createElement("canvas");
-    c.width=Math.round(width*w*scale);c.height=Math.round(H*h*scale);
+    const zoom=retry==="detail"?scale*1.65:scale;
+    c.width=Math.round(width*w*zoom);c.height=Math.round(H*h*zoom);
     const ctx=c.getContext("2d");
     // Separate bright white objective text from coloured cockpit glare.
     // Keep grey antialiasing on smaller captures and blue text in Details.
     const isolate=x===.64&&width>=3000&&!retry;
     if(!isolate)ctx.filter=retry?"grayscale(1) invert(1) brightness(140%) contrast(280%)":"grayscale(1) invert(1) contrast(180%)";
+    if(retry==="detail")ctx.filter="grayscale(1) invert(1) contrast(220%)";
     ctx.drawImage(img,left+width*x,H*y,width*w,H*h,0,0,c.width,c.height);
     if(isolate){
       const pixels=ctx.getImageData(0,0,c.width,c.height);
@@ -189,7 +191,7 @@ async function scanBoard(img,engine,job,catalog){
   const heading=await region(.35,.17,.30,.07,"7");
   const board={objectives,details,reward,heading};
   const first=objectiveDraft(board,catalog);
-  if(!first||first.review.length){
+  {
     const retry=await region(.64,.28,.28,.45,"6",true);
     const counts=text=>["deliver","collect"].map(word=>(text.match(new RegExp("\\b"+word+"\\b","gi"))||[]).length);
     const before=counts(objectives);
@@ -206,12 +208,67 @@ async function scanBoard(img,engine,job,catalog){
           board.objectives=blocks.map((block,i)=>objectiveDraft({objectives:block},catalog)?block:other[i]).join("\n");
         }
       }
-      const amounts=text=>deliveryBlocks(text).map(line=>readContract(line,catalog).scu.join("/"));
-      const previous=amounts(objectives);
-      board.checkAmounts=amounts(retry).some((n,i)=>n&&previous[i]&&n!==previous[i]);
+    }
+    board.checkAmounts=compareAmounts(objectives,retry,catalog);
+    if(board.checkAmounts&&capture===job){
+      const detail=await region(.64,.28,.28,.45,"6","detail").catch(()=>"");
+      const result=resolveAmounts([objectives,retry,detail],board.objectives,catalog);
+      board.objectives=result.text;
+      board.checkAmounts=result.warning;
     }
   }
   return board;
+}
+
+// Vote only on matching deliveries and pickup locations. Never splice unrelated cargo.
+export function resolveAmounts(scans,base,catalog){
+  const blocks=deliveryBlocks(base),reads=scans.map(deliveryBlocks);
+  const fallback={text:base,warning:"Verify SCU · Inconsistent objectives"};
+  if(!blocks.length||reads.some(rows=>rows.length!==blocks.length))return fallback;
+  const messages=[];
+  const selected=blocks.map((block,i)=>{
+    const parse=objectives=>objectiveDraft({objectives},catalog);
+    const original=parse(block);
+    const key=d=>JSON.stringify(d?.items.map(r=>[r.commodity,r.pickupLocation||d.pickupLocation,r.dropoffLocation]));
+    const lines=reads.map(rows=>rows[i]),drafts=lines.map(parse);
+    if(!original||drafts.some(d=>!d||key(d)!==key(original))){
+      messages.push("Verify delivery "+(i+1));
+      return block;
+    }
+    const values=drafts.map(d=>JSON.stringify(d.items.map(r=>r.quantityScu)));
+    const winner=values.findIndex((v,j)=>values.indexOf(v)!==j);
+    const amounts=drafts.map(d=>d.items[0].quantityScu);
+    const label=original.items[0].commodity;
+    if(drafts.some(d=>d.items.length!==1||d.splits.length)){
+      messages.push("Verify "+label+" pickups");
+      return block;
+    }
+    if(winner<0){
+      messages.push(label+" · Check "+amounts.join(" / ")+" SCU");
+      return block;
+    }
+    if(new Set(values).size>1)messages.push(label+" · "+amounts[winner]+" SCU (2 of 3 scans)");
+    return lines[values.indexOf(values[winner])];
+  }).join("\n");
+  if(!objectiveDraft({objectives:selected},catalog))return fallback;
+  return {text:selected,warning:messages.join(" · ")||fallback.warning};
+}
+
+// A valid number can still be a misread digit. Compare only objective counters.
+export function compareAmounts(first,second,catalog){
+  const read=text=>text.replace(/\s+/g," ").split(/(?=\b(?:deliver|collect|retrieve|pick\s*up|drop\s*off)\b)/i)
+    .filter(line=>/^(deliver|collect|retrieve|pick\s*up|drop\s*off)\b/i.test(line))
+    .map(line=>readContract(line,catalog));
+  const a=read(first),b=read(second);
+  if(!a.length||a.length!==b.length)return "Verify SCU · Second scan incomplete";
+  const warnings=[];
+  for(const [i,row] of a.entries()){
+    const x=row.scu.join("/"),y=b[i].scu.join("/");
+    if(x===y)continue;
+    const label=row.commodities[0]||"Objective "+(i+1);
+    warnings.push(label+" · "+(x&&y?x+" or "+y+" SCU":"Check SCU"));
+  }
+  return warnings.join(" · ");
 }
 
 // Keep each delivery with all of its nested collections, including wrapped lines.
@@ -403,7 +460,7 @@ export function bindCapture(catalog, file, applyDraft) {
     if(capture.draft){
       if(capture.board?.checkAmounts){
         const warning=document.createElement("strong");
-        warning.textContent="Scans disagree on quantities. Verify SCU before saving.";
+        warning.textContent=capture.board.checkAmounts;
         suggestions.append(warning);
       }
       const job=capture,draft=job.draft;

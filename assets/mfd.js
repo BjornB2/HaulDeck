@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=97";
+import {predicted} from "./samples.js?v=98";
 import {draw,entryRotation,shipControls} from "./map.js?v=97";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=97";
 import {activeVisit,localPlan} from "./stop.js?v=97";
@@ -278,9 +278,9 @@ export function deck(api){
             esc(route+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+"<p>"+line.label+" · "+line.breakdown+"</p>"+btn("Edit",manual)));
         }),narrow?1:2)+
         btn(esc(verdict)+"<br>"+impact,info,warn?"amber":"mint")+
-        (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
+        (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?esc(screen.warning):"View scan"),inspect,screen.warning?"amber":""):"");
       const save=()=>api.save(s.id,screen.contractId);
-      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(verdict+(check.failedAt?" at "+check.failedAt:check.hard?" · "+check.status:"")+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
+      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(verdict+(check.failedAt?" at "+check.failedAt:check.hard?" · "+check.status:"")+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn('Edit values',manual)+btn("Save anyway",save,"hot")):save(),"hot");
     }else{
       body='<div><small>New offer</small><strong>Open a contract in Star Citizen</strong></div>'+
         '<small data-read>Capture the offer, paste a screenshot or choose an image.</small>'+btn("Choose image / Review",inspect);

@@ -211,3 +211,22 @@ test("4 SCU limit survives wrapping and applies to the full stack",()=>{
   const grid=previewHold({ship:"Drake Ironclad",contracts:[{items}]},[{loads:[{id:"w",amount:12}]}]);
   assert.deepEqual(grid.boxes.map(b=>b.size),[4,4,4]);
 });
+
+import {compareAmounts} from "../assets/capture.js";
+test("valid OCR drafts still flag a 6 versus 8 SCU disagreement",()=>{
+  const text="Deliver Waste to Port Tressler: 0/6 SCU. Collect Waste from Levski.";
+  assert.ok(objectiveDraft({objectives:text},catalog));
+  assert.equal(compareAmounts(text,text,catalog),"");
+  assert.match(compareAmounts(text,text.replace("/6","/8"),catalog),/Waste.*6 or 8 SCU/);
+  assert.match(compareAmounts(text,"",catalog),/incomplete/);
+});
+
+import {resolveAmounts} from "../assets/capture.js";
+test("third OCR pass resolves 6/8/8 only for matching freight",()=>{
+  const read=n=>"Deliver Waste to Port Tressler: 0/"+n+" SCU. Collect Waste from Levski.";
+  const vote=resolveAmounts([6,8,8].map(read),read(6),catalog);
+  assert.match(vote.text,/0\/8 SCU/);
+  assert.match(vote.warning,/2 of 3/);
+  assert.match(resolveAmounts([6,8,9].map(read),read(6),catalog).warning,/Check/);
+  assert.equal(resolveAmounts([read(6),read(8),read(8).replace("Levski","Orison")],read(6),catalog).text,read(6));
+});
