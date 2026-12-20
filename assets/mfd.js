@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=105";
-import {draw,entryRotation,shipControls} from "./map.js?v=105";
-import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=105";
-import {activeVisit,localPlan} from "./stop.js?v=105";
+import {predicted} from "./samples.js?v=106";
+import {draw,entryRotation,shipControls} from "./map.js?v=106";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=106";
+import {activeVisit,localPlan} from "./stop.js?v=106";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=105";
+import {assess} from "./assessment.js?v=106";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;

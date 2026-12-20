@@ -573,14 +573,41 @@ test("Ironclad joins new crates to confirmed stack 2 without shifting confirmed 
   }));
   const stops=[{name:"Hub",loadScu:12,loads:items.slice(3).map(i=>({id:i.id,amount:i.quantityScu}))},
     ...[2,1,0].map((n,i)=>({name:items[n].dropoffLocation,sequence:i+2,unloadScu:[8,18,9][i],loads:[]}))];
+  s.contracts[0].items=items.slice(0,3);
+  s.contracts.push({id:"new",pickupLocation:"Hub",items:items.slice(3).map(i=>({...i,commodity:"Stims"}))});
   const p=planHold(s,stops);
   checkGeometry(p);
   assert.equal(p.missing,0);
   assert.equal(p.boxes.filter(b=>b.phase==="next").length,6);
-  assert.ok(p.boxes.filter(b=>b.phase==="next").every(b=>b.y>=8&&b.y<10&&b.x>=4));
-  const loaded=loadContract(s,stops,"Hub","contract");
+  const added=p.boxes.filter(b=>b.phase==="next");
+  assert.equal(added.filter(b=>b.size===1&&b.z>0&&b.y>=6&&b.y<8&&b.x>=4).length,4);
+  assert.equal(added.filter(b=>b.size===4&&b.y===8&&b.x===4).length,2);
+  const loaded=loadContract(s,stops,"Hub","new");
   const after=planHold(loaded,stops.slice(1));
   assert.equal(after.blocked,false);
   assert.equal(draw(after,s,"3D",-1,0).match(/<circle /g).length,3);
   for(const pin of s.pins)assert.ok(after.boxes.some(b=>b.id===pin.id&&b.y===pin.y&&b.x===pin.x&&b.z===pin.z));
+});
+
+test("five purple singles sit on the uneven grey 4+2 base while blue tops up at the ramp",()=>{
+  const s=run("Drake Ironclad",[6,14,5,4]);
+  const [purple,blue,morePurple,moreBlue]=s.contracts[0].items;
+  purple.loadedScu=6;blue.loadedScu=14;
+  morePurple.dropoffLocation=purple.dropoffLocation;
+  moreBlue.dropoffLocation=blue.dropoffLocation;
+  morePurple.boxLimit=moreBlue.boxLimit=1;
+  s.pins=[purple,blue].flatMap((item,i)=>Array.from({length:i?4:2},(_,z)=>{
+    const d=z===(i?3:1)?1:2;
+    return {bay:1,id:item.id,name:item.dropoffLocation,x:4,y:i?0:6,z,w:2,d,h:1,size:2*d};
+  }));
+  const stops=[{name:"Hub",loadScu:9,loads:[morePurple,moreBlue].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:blue.dropoffLocation,sequence:2,unloadScu:18,loads:[]},
+    {name:purple.dropoffLocation,sequence:3,unloadScu:11,loads:[]}];
+  const p=planHold(s,stops);
+  checkGeometry(p);
+  for(const [item,y] of [[morePurple,6],[moreBlue,0]]){
+    const boxes=p.boxes.filter(b=>b.id===item.id);
+    assert.equal(boxes.length,item.quantityScu);
+    assert.ok(boxes.every(b=>b.x>=4&&b.y>=y&&b.y<y+2&&b.z>0));
+  }
 });

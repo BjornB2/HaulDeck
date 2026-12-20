@@ -334,6 +334,51 @@ function alignStacks(plan){
   plan.buffer=bufferSize(plan.bays);
 }
 
+// Top up an occupied destination before extending it along the wall.
+// Only lift exposed crates, so no support is removed from under another box.
+function topUpDestination(plan){
+  const bay=plan.bays[1],boxes=plan.boxes.filter(b=>b.bay===1);
+  const fixed=boxes.filter(b=>b.phase==="loaded");
+  if(!fixed.length||plan.missing||plan.boxes.some(b=>b.bay===3))return;
+  const overlaps=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.d&&b.y<a.y+a.d;
+  const pending=boxes.filter(b=>b.phase==="next"&&b.w<=2&&b.d<=2&&
+    fixed.some(f=>f.name===b.name)&&!fixed.some(f=>overlaps(b,f)));
+  const onBase=(x,y,name)=>fixed.some(f=>f.name===name&&x>=f.x&&x<f.x+f.w&&y>=f.y&&y<f.y+f.d);
+  let changed=false;
+  for(const box of pending.sort((a,b)=>b.z-a.z)){
+    if(boxes.some(b=>b.z>box.z&&overlaps(b,box)))continue;
+    let best;
+    for(let y=0;y<=bay.d-box.d;y++)for(let x=bay.w-box.w;x>=2;x--){
+      let z;
+      let flat=true;
+      for(let j=y;j<y+box.d&&flat;j++)for(let i=x;i<x+box.w;i++){
+        if(!onBase(i,j,box.name)){flat=false;break}
+        const p=j*bay.w+i;
+        let level=0;
+        while(level<bay.h&&bay.cells[level*bay.w*bay.d+p])level++;
+        const below=bay.cells[(level-1)*bay.w*bay.d+p];
+        if(!below||below.name!==box.name||below.phase==="later"||
+          level+box.h>bay.h||z!==undefined&&z!==level){flat=false;break}
+        z=level;
+      }
+      if(!flat||best&&best.z<=z)continue;
+      // Slide down the inner lane at placement height, then across the bay.
+      const aisle={x:0,y:0,w:box.w,d:y+box.d};
+      const turn={x:0,y,w:x+box.w,d:box.d};
+      if(boxes.some(b=>b!==box&&b.z<z+box.h&&b.z+b.h>z&&
+        (overlaps(aisle,b)||overlaps(turn,b))))continue;
+      best={x,y,z};
+    }
+    if(!best)continue;
+    Object.assign(box,best,{sideAccess:true});
+    bay.cells.fill(null);
+    for(const pad of bay.margin)pad.clear();
+    for(const b of boxes)markCells(bay,b,plan.gap);
+    changed=true;
+  }
+  if(changed)plan.buffer=bufferSize(plan.bays);
+}
+
 // A confirmed destination can have more freight on the next elevator.
 // Move only detached, unconfirmed columns. Keep their support and a clear aisle.
 function joinWallStacks(plan){
@@ -523,6 +568,7 @@ export function planHold(session,stops,first="") {
     }
   }
   if(session.ship==="Drake Ironclad"&&!session.reverse){
+    topUpDestination(plan);
     joinWallStacks(plan);
     if(preferred)fillWallGap(plan);
   }

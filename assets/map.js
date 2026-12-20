@@ -1,5 +1,5 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=105";
-import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=105";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=106";
+import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=106";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");

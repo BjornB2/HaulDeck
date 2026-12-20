@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=105";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=106";
 
 // A pin selects a destination, never the point of departure.
 export function routeOrigin(fallback,live,visiting){

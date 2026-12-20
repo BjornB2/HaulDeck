@@ -1,5 +1,5 @@
-import {crates,predicted} from "./hold.js?v=105";
-import {startWorker} from "./capture.js?v=105";
+import {crates,predicted} from "./hold.js?v=106";
+import {startWorker} from "./capture.js?v=106";
 
 export {predicted};
 async function records(entry){
