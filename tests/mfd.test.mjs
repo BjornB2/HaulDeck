@@ -108,3 +108,13 @@ test("review counts extra visits even at shared locations",()=>{
   assert.equal(stopImpact(stops,[...stops,...stops]),"+2 extra stops · 2 → 4");
   assert.equal(stopImpact(stops,[],true),"Extra stops unknown");
 });
+
+test("resume loading only during the current pickup visit",()=>{
+  const stop={name:"Port Tressler",loadScu:10};
+  const s={log:[{name:stop.name}],contracts:[{pickupLocation:stop.name,items:[{loadedScu:6,unloadedScu:0}]}]};
+  assert.equal(stopAction(stop,stop.name,true,s),"Continue loading");
+  assert.equal(stopAction(stop,null,true,s),"Continue loading");
+  assert.equal(stopAction({...stop,unloadScu:2},stop.name,true,s),"Start unloading");
+  s.log.push({name:"New Babbage"});
+  assert.equal(stopAction({...stop,name:"New Babbage"},"New Babbage",true,s),"Start loading");
+});

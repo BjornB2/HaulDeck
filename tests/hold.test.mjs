@@ -558,3 +558,29 @@ test("Ironclad reserves the wall gap in per-contract view with two other pickups
   assert.equal(selected.loadScu,10);
   assert.equal(selected.remaining,3);
 });
+
+test("Ironclad joins new crates to confirmed stack 2 without shifting confirmed cargo",()=>{
+  const s=run("Drake Ironclad",[9,6,8,4,4,1,1,1,1]);
+  const items=s.contracts[0].items;
+  items.forEach((item,i)=>{
+    item.boxLimit=4;
+    if(i<3)item.loadedScu=item.quantityScu;
+    else item.dropoffLocation=items[1].dropoffLocation;
+  });
+  s.pins=[18,6,0].flatMap((y,i)=>[0,1,2].filter(z=>z<2||i===0).map(z=>{
+    const d=z===2||i===1&&z===1?1:2,w=z===2?1:2;
+    return {bay:1,id:items[i].id,name:items[i].dropoffLocation,x:6-w,y,z,w,d,h:1,size:w*d};
+  }));
+  const stops=[{name:"Hub",loadScu:12,loads:items.slice(3).map(i=>({id:i.id,amount:i.quantityScu}))},
+    ...[2,1,0].map((n,i)=>({name:items[n].dropoffLocation,sequence:i+2,unloadScu:[8,18,9][i],loads:[]}))];
+  const p=planHold(s,stops);
+  checkGeometry(p);
+  assert.equal(p.missing,0);
+  assert.equal(p.boxes.filter(b=>b.phase==="next").length,6);
+  assert.ok(p.boxes.filter(b=>b.phase==="next").every(b=>b.y>=8&&b.y<10&&b.x>=4));
+  const loaded=loadContract(s,stops,"Hub","contract");
+  const after=planHold(loaded,stops.slice(1));
+  assert.equal(after.blocked,false);
+  assert.equal(draw(after,s,"3D",-1,0).match(/<circle /g).length,3);
+  for(const pin of s.pins)assert.ok(after.boxes.some(b=>b.id===pin.id&&b.y===pin.y&&b.x===pin.x&&b.z===pin.z));
+});

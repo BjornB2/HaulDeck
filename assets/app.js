@@ -1,15 +1,15 @@
-import {deck,updateDeck} from "./mfd.js?v=104";
-import {assess} from "./assessment.js?v=103";
-import {samples} from "./samples.js?v=104";
+import {deck,updateDeck} from "./mfd.js?v=105";
+import {assess} from "./assessment.js?v=105";
+import {samples} from "./samples.js?v=105";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=103";
-import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=103";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=103";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=103";
+import {readBackup} from "./backup.js?v=105";
+import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=105";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=105";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=105";
 import {homeHero} from "./home.js?v=51";
-import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=104";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=105";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -889,6 +889,7 @@ function bindEvents() {
         if(!next)return;
         element.disabled=true;
         const updatedAt=new Date().toISOString();
+        if(next.log?.at(-1)?.name===getActionLocation())next.log=[...next.log.slice(0,-1),{...next.log.at(-1),loadedHere:true}];
         next.contracts=next.contracts.map((c,i)=>c!==session.contracts[i]?normalizeContract({...c,updatedAt}):c);
         pushUndo(session);
         state.screen.pickupChoice="";
@@ -974,7 +975,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.21",
+    appVersion: "hauldeck-2.4.22",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

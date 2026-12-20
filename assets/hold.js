@@ -334,6 +334,56 @@ function alignStacks(plan){
   plan.buffer=bufferSize(plan.bays);
 }
 
+// A confirmed destination can have more freight on the next elevator.
+// Move only detached, unconfirmed columns. Keep their support and a clear aisle.
+function joinWallStacks(plan){
+  const bay=plan.bays[1],boxes=plan.boxes.filter(b=>b.bay===1);
+  if(plan.missing||plan.boxes.some(b=>b.bay===3))return;
+  const fixed=boxes.filter(b=>b.phase==="loaded");
+  if(!fixed.length||fixed.some(b=>b.x<2))return;
+  const touches=(a,b)=>{
+    const dx=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+    const dy=Math.min(a.y+a.d,b.y+b.d)-Math.max(a.y,b.y);
+    return dx>=0&&dy>=0&&dx+dy>0;
+  };
+  const attached=new Set(fixed);
+  for(const a of attached)for(const b of boxes){
+    if(a.name===b.name&&touches(a,b))attached.add(b);
+  }
+  const moving=boxes.filter(b=>!attached.has(b)&&fixed.some(f=>f.name===b.name));
+  if(!moving.length||moving.some(b=>b.phase!=="next"))return;
+  const rest=boxes.filter(b=>!moving.includes(b));
+  if(rest.some(b=>b.x<2))return;
+  const moves=[];
+  for(const name of new Set(moving.map(b=>b.name))){
+    const group=moving.filter(b=>b.name===name);
+    const right=Math.max(...group.map(b=>b.x+b.w));
+    const start=Math.min(...group.map(b=>b.y));
+    const depth=Math.max(...group.map(b=>b.y+b.d))-start;
+    if(depth>4||group.some(b=>right-b.x>2))return;
+    const anchors=rest.filter(b=>b.name===name&&b.phase==="loaded");
+    const options=[Math.max(...anchors.map(b=>b.y+b.d)),Math.min(...anchors.map(b=>b.y))-depth];
+    let found=false;
+    for(const y of options){
+      if(y<0||y+depth>bay.d)continue;
+      if(rest.some(b=>b.y<y+depth+1&&b.y+b.d>y-1&&
+        (b.name!==name||b.y<y+depth&&b.y+b.d>y)))continue;
+      const shifted=group.map(b=>({...b,x:b.x+bay.w-right,y:b.y+y-start,sideAccess:true}));
+      if(!shifted.some(b=>anchors.some(a=>touches(a,b))))continue;
+      moves.push(...shifted);
+      rest.push(...shifted);
+      found=true;
+      break;
+    }
+    if(!found)return;
+  }
+  plan.boxes=plan.boxes.filter(b=>!moving.includes(b)).concat(moves);
+  bay.cells.fill(null);
+  for(const pad of bay.margin)pad.clear();
+  for(const box of rest)markCells(bay,box,plan.gap);
+  plan.buffer=bufferSize(plan.bays);
+}
+
 // A short stack can travel straight down the inner aisle, then slide
 // sideways into a clear opening. Require space for the reverse move too.
 function fillWallGap(plan){
@@ -472,7 +522,10 @@ export function planHold(session,stops,first="") {
           separation(alt)<separation(plan))plan=alt;
     }
   }
-  if(session.ship==="Drake Ironclad"&&!session.reverse&&preferred)fillWallGap(plan);
+  if(session.ship==="Drake Ironclad"&&!session.reverse){
+    joinWallStacks(plan);
+    if(preferred)fillWallGap(plan);
+  }
   const result={...plan,preferred};
   planCache.set(session,{stops,first,result});
   return result;

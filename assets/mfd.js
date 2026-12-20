@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=104";
-import {draw,entryRotation,shipControls} from "./map.js?v=103";
-import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=103";
-import {activeVisit,localPlan} from "./stop.js?v=103";
+import {predicted} from "./samples.js?v=105";
+import {draw,entryRotation,shipControls} from "./map.js?v=105";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=105";
+import {activeVisit,localPlan} from "./stop.js?v=105";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=103";
+import {assess} from "./assessment.js?v=105";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -34,7 +34,11 @@ export function stackBadge(zone){
   const number=Number(zone.sortOrder)+1;
   return `<i class="stack-badge" style="border-color:${color}" role="img" aria-label="Stack ${number}">${number}</i>`;
 }
-export function stopAction(stop,live,started){
+export function stopAction(stop,live,started,session){
+  const visit=session?.log?.at(-1);
+  const continuing=visit?.name===stop.name && (visit.loadedHere||session.contracts.some(c=>
+    c.items.some(i=>(i.pickupLocation||c.pickupLocation)===stop.name&&i.loadedScu>i.unloadedScu)));
+  if(continuing&&stop.loadScu&&!stop.unloadScu&&(!live||live===stop.name))return "Continue loading";
   if(live!==stop.name)return (live?"Arrived at ":"I'm at ")+stop.name;
   return stop.unloadScu?"Start unloading":started?"Start loading":"Start run";
 }
@@ -378,7 +382,7 @@ export function deck(api){
     title="Route · "+stops.length+" stops";
     const report=s.ship&&stops.length?assess(s,stops,new Set(),true):null;
     const routeLimit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
-    const stopOptions=(v,i)=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+
+    const stopOptions=(v,i)=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started,s)),()=>openStop(v))+
       btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name)));
     const routeRows=stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",
       Math.ceil(v.estimate/60)+" min",()=>report?preview(i):stopOptions(v,i),null,"entry route-stop"));
@@ -446,7 +450,7 @@ export function deck(api){
     if(!root.isConnected)return;
     const t=telemetry();
     const action=q("[data-arrive]");
-    if(action)action.textContent=stopAction(first,t?.location,started);
+    if(action)action.textContent=stopAction(first,t?.location,started,s);
     q("[data-live]").textContent=t?t.ship?"● Link · Ship":"● Link · Actor":captureState.connected?"● Link · No data":"Link";
     q("[data-loc]").textContent=t?.location?"● "+t.location:t?"Awaiting location":location||s?.startLocation||"—";
     const next=q("[data-next]");
