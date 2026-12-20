@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=92";
+import {predicted} from "./samples.js?v=93";
 import {draw,entryRotation,shipControls} from "./map.js?v=92";
 import {cargo,aboard,planHold} from "./hold.js?v=92";
 import {activeVisit,localPlan} from "./stop.js?v=92";
@@ -232,6 +232,8 @@ export function deck(api){
       title=screen.scanSnapshot?"Scan · Check values":"Contract preview";
       status="Review";
       const estimate=containerEstimate(contract.items);
+      const limits=new Set(contract.items.map(i=>Number(i.boxLimit)||32));
+      const limitLabel=limits.size===1?" · Max "+[...limits][0]+" SCU":"";
       const info=()=>pages("Fit & route",[
         estimate.label+" · "+estimate.breakdown,
         esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
@@ -239,7 +241,7 @@ export function deck(api){
         esc("New stops · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
         "Peak "+Math.max(0,...after.map(v=>v.onboardAfterScu))+" SCU · Estimated sizes. Confirm the accepted quantities."
       ]);
-      body=`<div><small>${contract.quantityScu} SCU · ${estimate.label} · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
+      body=`<div><small>${contract.quantityScu} SCU · ${estimate.label}${limitLabel} · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
         list(contract.items.map(i=>{
           const line=containerEstimate([i]);
           const route=(i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation;

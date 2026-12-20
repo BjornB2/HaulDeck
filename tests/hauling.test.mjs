@@ -179,3 +179,25 @@ test("Port Tressler offer estimates split Waste and Scrap without assuming picku
   assert.equal(splitSummary({items,splits}),"11 SCU · 3 pickups · Est. 4–7 containers");
   assert.ok(items.every(i=>i.quantityScu===null));
 });
+
+import {planHold as previewHold} from "../assets/hold.js";
+import {containerEstimate} from "../assets/mfd.js";
+test("Direct Medium Cargo Haul respects Max size will be 8 SCU on both lines",()=>{
+  const origin="Greycat Stanton IV Production Complex-A";
+  const draft=objectiveDraft({
+    details:"Pick up cargo from a freight elevator at "+origin+" on microTech. Max size will be 8 SCU.",
+    objectives:`Deliver Waste to Port Tressler above microTech: 0/42
+    SCU
+    Collect Waste from ${origin}.
+    Deliver Scrap to Port Tressler above microTech: 0/54
+    SCU
+    Collect Scrap from ${origin}.`
+  },catalog);
+  const items=draft.items.map((item,i)=>({...item,id:String(i),loadedScu:0,unloadedScu:0}));
+  assert.deepEqual(items.map(i=>i.boxLimit),[8,8]);
+  assert.equal(containerEstimate(items).label,"Est. 14 containers");
+  const grid=previewHold({ship:"Drake Ironclad",contracts:[{...draft,items}]},
+    [{loads:items.map(i=>({id:i.id,amount:i.quantityScu}))}]);
+  assert.equal(grid.missing,0);
+  assert.deepEqual(grid.boxes.map(b=>b.size).sort((a,b)=>a-b),[2,2,4,...Array(11).fill(8)]);
+});

@@ -104,7 +104,7 @@ export function objectiveDraft({objectives,details="",heading="",reward=""},cata
     review.add(c.location);
   }
   const limit=details.match(/\b(32|24|16|8|4|2|1)\s*SCU\s*(?:containers?|crates?|boxes|or\s+smaller)\b/i)
-    ||details.match(/container size of\s*(32|24|16|8|4|2|1)\s*SCU/i);
+    ||details.match(/\b(?:max(?:imum)?\s+)?(?:container\s+)?size\s+(?:of|will\s+be|is)\s*(32|24|16|8|4|2|1)\s*SCU\b/i);
   const items=[],splits=[];
   // The parent objective comes first. A collection can also own several deliveries.
   const deliveryFirst=deliveries[0].index===0;
