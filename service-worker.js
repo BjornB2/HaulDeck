@@ -1,10 +1,10 @@
-const CACHE_NAME = "hauldeck-v83";
+const CACHE_NAME = "hauldeck-v84";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./assets/mfd.js?v=83","./assets/mfd.css?v=83","./assets/assessment.js?v=83","./assets/samples.js?v=83",
+  "./assets/mfd.js?v=84","./assets/mfd.css?v=84","./assets/assessment.js?v=83","./assets/samples.js?v=83",
   "./assets/app.css?v=68",
-  "./assets/app.js?v=83",
+  "./assets/app.js?v=84",
   "./assets/freighter.svg",
   "./assets/design.css?v=51",
   "./assets/operations.css?v=76",

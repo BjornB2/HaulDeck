@@ -6,6 +6,33 @@ import {assess} from "./assessment.js?v=83";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
+export function stackBadge(zone){
+  if(!zone)return "";
+  const color=/^#[0-9a-f]{6}$/i.test(zone.color)?zone.color:"#a1b9bd";
+  const number=Number(zone.sortOrder)+1;
+  return `<i class="stack-badge" style="border-color:${color}" role="img" aria-label="Stack ${number}">${number}</i>`;
+}
+export function stopAction(stop,live,started){
+  if(live!==stop.name)return (live?"Arrived at ":"I'm at ")+stop.name;
+  return stop.unloadScu?"Start unloading":started?"Start loading":"Start run";
+}
+
+// A zone number stays with its destination, including between pickup waves.
+export function stackList(session,plan,stops){
+  return [...session.zones].sort((a,b)=>a.sortOrder-b.sortOrder).flatMap(zone=>{
+    const lines=session.contracts.filter(c=>c.status!=="cancelled").flatMap(c=>c.items
+      .filter(i=>i.dropoffLocation===zone.destination&&i.unloadedScu<i.quantityScu)
+      .map(i=>({...i,origin:i.pickupLocation||c.pickupLocation})));
+    if(!lines.length)return [];
+    const boxes=plan.boxes.filter(b=>b.name===zone.destination);
+    const shown=boxes.reduce((n,b)=>n+b.size,0);
+    const total=lines.reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0);
+    const next=stops.find(stop=>stop.loads?.some(l=>lines.some(i=>i.id===l.id)));
+    const state=shown?"Bay "+[...new Set(boxes.map(b=>plan.bays[b.bay].label))].join(", "):
+      next&&next!==stops[0]?"Later pickup · "+next.name:next&&plan.work?"Other load at "+next.name:"Outside current grid";
+    return [{zone,lines,shown,total,state}];
+  });
+}
 export function updateDeck(){refreshLive?.()}
 export function deck(api){
   const {app,state,session:s,routeFor,screen,location,telemetry}=api;
@@ -26,8 +53,9 @@ export function deck(api){
     const button=e.target.closest("[data-do]");
     if(button)return actions[button.dataset.do]?.(button);
     const stack=e.target.closest(".visual [data-stack]");
-    if(stack&&plan){
-      const zone=model.zones.find(z=>z.sortOrder===Number(stack.dataset.stack));
+    if(stack&&plan)showStack(model.zones.find(z=>z.sortOrder===Number(stack.dataset.stack)));
+  };
+  function showStack(zone){
       if(!zone)return;
       const boxes=plan.boxes.filter(b=>b.name===zone.destination);
       const items=cargo(model);
@@ -44,8 +72,21 @@ export function deck(api){
         return esc((item?.commodity||"Cargo")+" · "+sum+" SCU · max "+(item?.boxLimit||32)+" SCU")+"<small>"+sizes+" SCU</small>";
       });
       pages("Stack "+(zone.sortOrder+1)+" · "+zone.destination+" · "+total+" SCU · Estimate",rows);
-    }
-  };
+  }
+  function details(){
+    if(!plan)return contracts();
+    const rows=stackList(model,plan,stops).map(({zone,lines,shown,total,state})=>{
+      const number=zone.sortOrder+1;
+      const inspect=()=>pages("Stack "+number+" · "+zone.destination,[
+        ...(shown?[btn("Crates · "+shown+" SCU",()=>showStack(zone))]:[]),
+        ...lines.map(i=>esc(i.commodity+" · "+(i.quantityScu-i.unloadedScu)+" SCU")+"<small>"+esc(i.origin+" → "+i.dropoffLocation)+"</small>")
+      ]);
+      const obscured=shown&&!q('.visual [data-stack="'+zone.sortOrder+'"] circle');
+      return btn(stackBadge(zone)+esc(zone.destination),inspect,"stack-link")+"<small>"+
+        esc(state+" · "+shown+"/"+total+" SCU on grid"+(obscured?" · Label hidden in this view":""))+"</small>";
+    });
+    pages("Details · All stacks",rows.length?rows:["No active cargo"]);
+  }
   function popup(title,body){
     const win=q("dialog");
     win.innerHTML=`<div class="between"><strong>${esc(title)}</strong>${btn("Close ×",()=>win.close())}</div><div>${body}</div>`;
@@ -62,7 +103,7 @@ export function deck(api){
     win.querySelectorAll("[data-setting]").forEach(el=>el.onchange=()=>api.setting(el.dataset.setting,el.value));
   }
   function route(){
-    const list=stops.map((r,i)=>`<div class="between"><span>${i+1} · ${esc(r.name)}<small>+${r.loadScu} / −${r.unloadScu} SCU</small></span>${btn("I'm here",()=>api.arrive(r.name))}</div>`);
+    const list=stops.map((r,i)=>`<div class="between"><span>${i+1} · ${esc(r.name)}<small>+${r.loadScu} / −${r.unloadScu} SCU</small></span>${btn("Open stop",()=>openStop(r))}</div>`);
     pages("Planned stops",list.length?list:["No stops planned"]);
   }
   const stops=s?routeFor(s):[],first=stops[0],scan=screen.name==="contract",loading=screen.name==="load";
@@ -113,10 +154,10 @@ export function deck(api){
     win.querySelector("select").onchange=e=>api.start(s.id,e.target.value);
   }
   function contracts(){
-    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small></span>${btn("Edit",()=>api.navigate("contract",s.id,c.id))}</div>`):["No contracts yet"]);
+    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${btn("Edit",()=>api.navigate("contract",s.id,c.id))}</div>`):["No contracts yet"]);
   }
-  function row(title,sub,amount,fn,color=""){
-    return btn(`<span>${esc(title)}<small>${esc(sub)}</small></span><em class="${color}">${esc(amount)} ›</em>`,fn,"entry");
+  function row(title,sub,amount,fn,zone){
+    return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,"entry");
   }
   function list(rows,limit=3){
     const count=Math.max(1,Math.ceil(rows.length/limit));page=Math.min(page,count-1);
@@ -132,7 +173,13 @@ export function deck(api){
   const scanner=()=>go("contract");
   const capture=()=>btn("Capture now",captureNow,"hot","data-shoot");
   const timer=()=>btn("Link",link,"","data-delay-label");
-  const arrived=()=>api.arrive(first.name);
+  const started=!!s?.log?.length||!!s&&cargo(s).some(i=>i.loadedScu>0||i.unloadedScu>0);
+  function openStop(stop){
+    const live=telemetry()?.location;
+    if(live&&live!==stop.name){
+      popup("Confirm stop",esc("Link reports "+live+". Open "+stop.name+" instead?")+" "+btn("Open stop",()=>api.arrive(stop.name)));
+    }else api.arrive(stop.name);
+  }
   const narrow=innerHeight<530||innerWidth<600;
   if(!s){
     left="HaulDeck";title="Active runs";status="Ready";
@@ -186,53 +233,64 @@ export function deck(api){
       queueMicrotask(sync);
     }
   }else if(loading){
-    title="I'm here · "+esc(location);status=work.phase;
+    title=(work.phase==="unload"?"Unload":work.phase==="load"?"Load":"Stop")+" · "+esc(location);status=work.phase;
     const back=btn("Route",()=>go("dashboard"));
     const undo=state.undo?btn("Undo",()=>click('[data-action="undo-progress"]')):"";
-    const label=i=>{
-      const zone=s.zones.find(z=>z.destination===i.dropoffLocation);
-      return (zone?"#"+(zone.sortOrder+1)+" · ":"")+i.commodity;
-    };
+    const zoneFor=i=>s.zones.find(z=>z.destination===i.dropoffLocation);
     const rows=cargo(s).filter(i=>work.phase==="unload"?work.unloadIds.has(i.id):work.loads.has(i.id));
     if(work.phase==="load"){
-      const names=work.queue.map((c,i)=>(i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+c.quantityScu+" SCU");
+      const names=work.queue.map((c,i)=>{
+        const ids=new Set(c.items.filter(item=>(item.pickupLocation||c.pickupLocation)===location).map(item=>item.id));
+        const loads=work.physical?.sequence||first.loads;
+        const here=loads.reduce((n,r)=>n+(ids.has(r.id)?r.size??r.amount:0),0);
+        return (i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+here+" SCU here";
+      });
       const pick=id=>{state.screen.pickupChoice=id;api.paint()};
       const risks=work.physical?.risks.get(work.contract);
-      const switcher=()=>pages("Choose load order",work.queue.map((c,i)=>btn(esc(names[i]),()=>pick(c.id))).concat(work.conflicts.length?["Separate loads · "+esc(work.conflicts.join(", "))]:[btn("Load all at once",()=>pick("*"))]));
+      const switcher=()=>pages("Load at "+location,work.queue.map((c,i)=>btn(esc(names[i]),()=>pick(c.id))).concat(work.conflicts.length?["Separate loads · "+esc(work.conflicts.join(", "))]:[btn("Load all at once",()=>pick("*"))]));
       const seq=work.physical?.sequence.filter(b=>work.loads.has(b.id))||[];
-      const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
+      const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>stackBadge(s.zones.find(z=>z.destination===b.name))+esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
-      body='<div><small>Load · '+work.loadScu+' SCU</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
+      body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · Match stack numbers</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
         (work.remaining>1?btn("Switch · "+work.remaining+(work.conflicts.length?" · Separate loads":" · Combine available"),switcher):"")+
-        list(rows.map(i=>row(label(i),"→ "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order)),narrow?1:2)+
+        list(rows.map(i=>row(i.commodity,"→ "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':work.conflicts.length?'<small class="amber">Shared goods · '+esc(work.conflicts.join(", "))+'</small>':"");
       const done=()=>click('[data-action="load-contract"]');
-      foot=back+undo+btn("Order",order)+btn("Done · "+work.loadScu,()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+      foot=back+undo+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
-      body=list(rows.map(i=>row(label(i),"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")))),narrow?2:4);
-      foot=back+undo+btn("Freight details",old);
+      body=list(rows.map(i=>row(i.commodity,"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")),zoneFor(i))),narrow?2:4);
+      foot=back+undo+btn("Freight details",details);
     }else{
       body=work.phase==="blocked"?"<h2>No accessible space</h2>":"<h2>Stop complete</h2>";
       foot=back+undo+btn("Continue",()=>go("dashboard"),"hot");
     }
   }else{
     title="Route · "+stops.length+" stops";
-    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn("I'm here",()=>api.arrive(v.name))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))))),narrow?2:4)||
+    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))))),narrow?2:4)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
     body+=btn("Contracts · "+s.contracts.length,contracts);
-    foot=btn("Ship",settings)+btn("Add manually",scanner)+capture()+(first?btn("I'm here",arrived,"hot"):"");
+    foot=btn("Ship",settings)+btn("Add manually",scanner)+capture()+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");
   }
   const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;
   const repaint=()=>q(".visual").innerHTML=visual();
-  if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",old);
+  if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",details);
   const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.beam;
   root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",link,"mint","data-live")}${btn("Tools",tools)}</header>
   <div class="strip"><div><small>Location</small><strong data-loc>${esc(location||s?.startLocation||"—")}</strong></div><div><small>Operation</small><strong class="amber" data-status>${esc(status)}</strong></div><div><small>On board · SCU</small><strong>${s?aboard(s)+" / "+(s.shipCapacityScu||"—"):"—"}</strong></div><div class="wide"><small>${esc(first?.statusLabel||"Next stop")}</small><strong data-next>${esc(first?.name||"—")}</strong></div></div>
   <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${visual()}</div><div class="legend">${legend}</div></div>
   <div class="pane"><div class="bar">02 / ${title}</div><div class="readout">${body}</div><div></div></div></div><footer>${foot}</footer><dialog class="hd-pop"></dialog>`;
+  if(plan&&!scan){
+    const absent=stackList(model,plan,stops).filter(r=>!r.shown);
+    if(absent.length){
+      const detailButton=q(".legend button:last-child");
+      detailButton.textContent="Details · "+(absent.length===1?"#"+(absent[0].zone.sortOrder+1)+" off grid":absent.length+" off grid");
+    }
+  }
   refreshLive=()=>{
     if(!root.isConnected)return;
     const t=telemetry();
+    const action=q("[data-arrive]");
+    if(action)action.textContent=stopAction(first,t?.location,started);
     q("[data-live]").textContent=t?t.ship?"● Link · Ship":"● Link · Actor":captureState.connected?"● Link · No data":"Link";
     q("[data-loc]").textContent=t?.location?"● "+t.location:t?"Awaiting location":location||s?.startLocation||"—";
     const next=q("[data-next]");
