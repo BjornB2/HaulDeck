@@ -132,3 +132,16 @@ test("capture keeps its own label when link updates finish",()=>{
   assert.equal(captureLabel({pending:true}),"Capturing…");
   assert.equal(captureLabel({pending:false,message:"Connected"}),"Capture now");
 });
+
+import {currentStopIndex} from "../assets/mfd.js";
+test("mark only the first matching visit and follow the live location independently of preview",()=>{
+  const stops=["Sakura Sun Goldenrod Workcenter","New Babbage","Port Tressler","New Babbage"].map(name=>({name}));
+  const session={routeLocation:"Port Tressler"};
+  assert.equal(currentStopIndex(stops,{location:stops[0].name},session),0);
+  assert.equal(currentStopIndex(stops,{location:"New Babbage"},session),1);
+  assert.equal(currentStopIndex(stops,{location:"Levski"},session),-1);
+  assert.equal(currentStopIndex(stops,{},session),-1);
+  assert.equal(currentStopIndex(stops,null,session),2);
+  assert.equal(currentStopIndex(stops,null,{...session,departure:123}),-1);
+  assert.equal(currentStopIndex(stops,null,{startLocation:"New Babbage"}),-1);
+});

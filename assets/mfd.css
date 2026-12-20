@@ -96,3 +96,6 @@ body.deck-open .app-shell{display:none!important}
 
 #deck .run-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.55em}
 #deck .run-row .delete-run{color:#ffaaa0;border-color:#945451}
+#deck .route-stop[data-here]{border-color:var(--mint);background:#123b39;box-shadow:inset 4px 0 var(--mint)}
+#deck .route-stop[data-here][aria-current=step]{border-color:var(--amber)}
+#deck .route-stop .here-label{display:block;color:var(--mint);text-transform:uppercase;white-space:nowrap;font-size:.86em;line-height:1.15}

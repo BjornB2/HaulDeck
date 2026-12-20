@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=114";
+import {deck,updateDeck} from "./mfd.js?v=115";
 import {assess} from "./assessment.js?v=113";
 import {samples} from "./samples.js?v=113";
 import {exampleContracts} from "./example.js?v=57";
@@ -639,7 +639,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.31",
+    appVersion: "hauldeck-2.4.32",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

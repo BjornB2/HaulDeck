@@ -37,6 +37,11 @@ export function stackBadge(zone){
 export function loadAmountLabel(item,amount){
   return amount===item.quantityScu?amount+" SCU":amount+" now / "+item.quantityScu+" SCU total";
 }
+export function currentStopIndex(stops,live,session){
+  const here=live?live.location:session?.departure?null:session?.routeLocation;
+  return here?stops.findIndex(stop=>stop.name===here):-1;
+}
+
 export function stopAction(stop,live,started,session){
   const visit=session?.log?.at(-1);
   const continuing=visit?.name===stop.name && (visit.loadedHere||session.contracts.some(c=>
@@ -234,8 +239,8 @@ export function deck(api){
   function contracts(){
     pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${["delivered","cancelled"].includes(c.status)||scan?"":btn("Rescan amounts",()=>api.startRescan(c.id),"mint")}${btn("Manage",()=>popup(c.contractName||"Contract",btn("Edit",()=>api.navigate("contract",s.id,c.id))+btn("Duplicate",()=>api.duplicateContract(s.id,c.id))+btn("Delete",()=>api.deleteContract(s.id,c.id))))}</div>`):["No contracts yet"]);
   }
-  function row(title,sub,amount,fn,zone,style="entry"){
-    return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,style);
+  function row(title,sub,amount,fn,zone,style="entry",attrs=""){
+    return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,style,attrs);
   }
   function list(rows,limit=3){
     const count=Math.max(1,Math.ceil(rows.length/limit));page=Math.min(page,count-1);
@@ -452,7 +457,7 @@ export function deck(api){
     const stopOptions=(v,i)=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started,s)),()=>openStop(v))+
       btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name)));
     const routeRows=stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",
-      Math.ceil(v.estimate/60)+" min",()=>report?preview(i):stopOptions(v,i),null,"entry route-stop"));
+      Math.ceil(v.estimate/60)+" min",()=>report?preview(i):stopOptions(v,i),null,"entry route-stop",'data-stop-index="'+i+'"'));
     let selected=-1;
     function preview(index){
       selected=index;
@@ -470,6 +475,7 @@ export function deck(api){
       page=Math.floor(index/routeLimit);
       q(".readout").innerHTML=list(routeRows,routeLimit)+actionsBar;
       root.querySelectorAll(".route-stop")[index%routeLimit].setAttribute("aria-current","step");
+      markLocation(telemetry());
       q("[data-status]").textContent=problem?"Preview · Issue":"Preview";
     }
     const nav=btn("‹ Prev",()=>preview(selected-1),"","data-prev")+
@@ -514,9 +520,24 @@ export function deck(api){
     fit();
   }
   if(scan&&screen.editLine!==undefined)manual();
+  function markLocation(live){
+    const index=currentStopIndex(stops,live,s);
+    for(const button of root.querySelectorAll("[data-stop-index]")){
+      const here=Number(button.dataset.stopIndex)===index;
+      if(here===button.hasAttribute("data-here"))continue;
+      button.toggleAttribute("data-here",here);
+      if(here){
+        const label=document.createElement("span");
+        label.className="here-label";
+        label.textContent="● You are here";
+        button.querySelector("em").prepend(label);
+      }else button.querySelector(".here-label")?.remove();
+    }
+  }
   refreshLive=()=>{
     if(!root.isConnected)return;
     const t=telemetry();
+    markLocation(t);
     const action=q("[data-arrive]");
     if(action)action.textContent=stopAction(first,t?.location,started,s);
     q("[data-live]").textContent=t?t.ship?"● Link · Ship":"● Link · Actor":captureState.connected?"● Link · No data":"Link";
