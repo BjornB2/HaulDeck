@@ -270,3 +270,15 @@ test("checking Accepted returns to a fresh scanner while a loading rescan return
   assert.deepEqual(rescanScreen("run","saved",check.rescan.afterOffer),check);
   assert.deepEqual(rescanScreen("run","saved").rescan.back,{name:"load",sessionId:"run",pickupChoice:"saved"});
 });
+
+import {estimatePickups} from "../assets/capture.js";
+test("Port Tressler offer preserves both totals when planning unknown pickups",()=>{
+  const objectives=["Waste","Scrap"].map(c=>"Deliver "+c+" to Port Tressler above microTech: 0/5 SCU Collect "+c+" from Sakura Sun Goldenrod Workcenter. Collect "+c+" from microTech Logistics Depot S4LD13.").join(" ");
+  const draft=objectiveDraft({objectives,details:"max container size of 4 SCU"},catalog);
+  const plan=estimatePickups(draft);
+  assert.equal(plan.estimated,true);
+  assert.deepEqual(plan.items.map(i=>i.quantityScu),[3,2,3,2]);
+  assert.ok(draft.items.every(i=>i.quantityScu===null&&i.boxLimit===4));
+  draft.items[0].quantityScu=1;
+  assert.deepEqual(estimatePickups(draft).items.map(i=>i.quantityScu),[1,4,3,2]);
+});

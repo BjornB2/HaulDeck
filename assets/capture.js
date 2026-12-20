@@ -415,14 +415,38 @@ export function splitSummary({items,splits,pickupLocation}){
   return scu+" SCU · "+stops+" pickups · Est. "+min+(max===min?"":"–"+max)+" containers";
 }
 
-function renderSplits(panel,draft,onApply){
+export function estimatePickups(draft){
+  const copy=structuredClone(draft);
+  for(const {indices,total} of copy.splits){
+    const missing=indices.filter(i=>copy.items[i].quantityScu==null);
+    const rest=total-indices.reduce((n,i)=>n+(copy.items[i].quantityScu??0),0);
+    if(!Number.isInteger(rest)||rest<missing.length||(!missing.length&&rest))return null;
+    missing.forEach((i,j)=>{
+      copy.items[i].quantityScu=Math.floor(rest/missing.length)+(j<rest%missing.length?1:0);
+    });
+  }
+  copy.estimated=true;
+  return copy;
+}
+
+function renderSplits(panel,draft,onApply,onEstimate){
   const summary=document.createElement("strong");
   summary.textContent=splitSummary(draft);
   panel.append(summary);
   const apply=document.createElement("button");
   apply.textContent="Apply "+draft.items.length+" cargo lines";
   apply.onclick=onApply;
-  const refresh=()=>{apply.disabled=draft.items.some(row=>!Number.isInteger(row.quantityScu)||row.quantityScu<1)};
+  const estimate=document.createElement("button");
+  if(onEstimate){
+    estimate.type="button";
+    estimate.textContent="Plan with estimated pickup amounts";
+    estimate.onclick=()=>onEstimate(estimatePickups(draft));
+    panel.append(estimate);
+  }
+  const refresh=()=>{
+    apply.disabled=draft.items.some(row=>!Number.isInteger(row.quantityScu)||row.quantityScu<1);
+    estimate.disabled=!apply.disabled||!estimatePickups(draft);
+  };
   for(const row of draft.items.filter((_,i)=>!draft.splits.some(group=>group.indices.includes(i)))){
     const line=document.createElement("div");
     line.textContent=(row.pickupLocation||draft.pickupLocation)+" → "+row.dropoffLocation+" · "+row.quantityScu+" SCU "+row.commodity;
@@ -459,7 +483,7 @@ function renderSplits(panel,draft,onApply){
   panel.append(apply);
 }
 
-export function bindCapture(catalog, file, applyDraft) {
+export function bindCapture(catalog, file, applyDraft, allowEstimate=false) {
   const panel = document.querySelector(".capture");
   if (!panel) return clearCapture();
   const img = panel.querySelector("img");
@@ -495,8 +519,13 @@ export function bindCapture(catalog, file, applyDraft) {
         suggestions.append(note);
       }
       if(draft.splits.length&&!job.applied){
-        status.textContent="This offer hides SCU per pickup. Close and choose Skip, or enter known amounts for each commodity. The last pickup is calculated.";
-        renderSplits(suggestions,draft,()=>applyDraft(job,true));
+        status.textContent="Star Citizen only shows totals. "+(allowEstimate?"Plan with an even split or enter known SCU per pickup.":"Enter known SCU per pickup.")+" The last amount is calculated.";
+        renderSplits(suggestions,draft,()=>applyDraft(job,true),allowEstimate?estimated=>{
+          if(!estimated)return;
+          job.draft=estimated;
+          applyDraft(job,true);
+          if(!job.applied)job.draft=draft;
+        }:null);
         return;
       }
       for(const row of draft.items){

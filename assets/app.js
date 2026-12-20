@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=109";
+import {deck,updateDeck} from "./mfd.js?v=110";
 import {assess} from "./assessment.js?v=106";
-import {samples} from "./samples.js?v=106";
+import {samples} from "./samples.js?v=110";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=106";
 import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=106";
 import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=107";
-import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=106";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=110";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -70,7 +70,7 @@ async function finishRescan(save=false){
   state.screen=rescan.back;
   if(!save)return render();
   pushUndo(session);
-  const changed=normalizeContract({...target,items:correction.items,updatedAt:new Date().toISOString()});
+  const changed=normalizeContract({...target,notes:target.notes==="Estimated pickup amounts"?"":target.notes,items:correction.items,updatedAt:new Date().toISOString()});
   const contracts=session.contracts.map(c=>c.id===contractId?changed:c);
   await saveSession(autoAssignZones({...session,contracts,updatedAt:changed.updatedAt}));
 }
@@ -104,12 +104,12 @@ function applyScan(job,explicit){
   const scan=job.draft;
   const draft={
     pickupLocation:scan.pickupLocation,contractName:scan.contractName,issuer:scan.issuer,
-    rank:scan.rank,rewardAuec:scan.rewardAuec,notes:"",
+    rank:scan.rank,rewardAuec:scan.rewardAuec,notes:scan.estimated?"Estimated pickup amounts":"",
     items:scan.items.map(item=>({...emptyCargoDraft(),...item})),
   };
   job.applied=true;
   job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
-  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,limitUnknown:scan.limitUnknown,scanSnapshot:"pending",warning:job.board?.checkAmounts||(scan.review?.length?"Verify pickup":"")};
+  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,limitUnknown:scan.limitUnknown,scanSnapshot:"pending",warning:[scan.estimated&&"Estimated pickup amounts · Verify before loading",job.board?.checkAmounts,scan.review?.length&&"Verify pickup"].filter(Boolean).join(" · ")};
   render();
   // Compare rendered form values so numeric inputs and select defaults round-trip.
   state.screen.scanSnapshot=JSON.stringify(collectDraftFromForm());
@@ -138,7 +138,7 @@ function receiveImage(image) {
     window.scrollTo(0,0);
   }
   pendingImage=null;
-  bindCapture(state.catalogs,image,applyScan);
+  bindCapture(state.catalogs,image,applyScan,!state.screen.rescan&&!state.screen.contractId);
   updateTelemetry();
 }
 
@@ -359,7 +359,7 @@ function render() {
   if(pendingImage && session && state.screen.name==="dashboard" && !document.querySelector("dialog[open]")) {
     const file=pendingImage;pendingImage=null;receiveImage(file);return;
   }
-  bindCapture(state.catalogs,null,applyScan);
+  bindCapture(state.catalogs,null,applyScan,!state.screen.rescan&&!state.screen.contractId);
   document.body.classList.add("deck-open");
   for(const d of app.querySelectorAll(".app-shell > dialog"))app.append(d);
     deck({app,state,session,screen:state.screen,location:session?getRouteOrigin(session):"",routeFor,paint:render,
@@ -634,7 +634,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.26",
+    appVersion: "hauldeck-2.4.27",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=106";
+import {predicted} from "./samples.js?v=110";
 import {draw,entryRotation,shipControls} from "./map.js?v=107";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=106";
 import {activeVisit,localPlan} from "./stop.js?v=107";
@@ -402,11 +402,12 @@ export function deck(api){
         '</div><small class="'+(work.conflicts.length?"amber":"mint")+'">'+esc(work.conflicts.length?
           "Load separately · Multiple contracts contain "+work.conflicts.join(", "):
           "No shared goods · Check elevator space for "+work.stopScu+" SCU")+'</small></div>';
+      const estimated=work.queue.some(c=>c.notes==="Estimated pickup amounts"&&c.items.some(i=>work.loads.has(i.id)));
       const seq=work.physical?.sequence.filter(b=>work.loads.has(b.id))||[];
       const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>stackBadge(s.zones.find(z=>z.destination===b.name))+esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
       body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · Match stack numbers</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
-        controls+
+        (estimated?'<small class="amber">Estimated pickup amounts · Check freight elevator before loading</small>':'')+controls+
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,loadAmountLabel(i,work.loads.get(i.id)),order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
