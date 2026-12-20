@@ -127,11 +127,8 @@ test("partial loads show current and contracted quantities separately",()=>{
 });
 
 import {captureLabel} from "../assets/mfd.js";
-test("live link updates restore the Accepted rescan action",()=>{
-  assert.equal(captureLabel({},null),"Capture now");
-  for(const afterOffer of [true,false]){
-    const rescan={afterOffer};
-    assert.equal(captureLabel({pending:true},rescan),"Capturing…");
-    assert.equal(captureLabel({pending:false,message:"Connected"},rescan),"Rescan amounts");
-  }
+test("capture keeps its own label when link updates finish",()=>{
+  assert.equal(captureLabel({}),"Capture now");
+  assert.equal(captureLabel({pending:true}),"Capturing…");
+  assert.equal(captureLabel({pending:false,message:"Connected"}),"Capture now");
 });

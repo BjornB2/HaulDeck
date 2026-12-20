@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=111";
+import {deck,updateDeck} from "./mfd.js?v=112";
 import {assess} from "./assessment.js?v=106";
 import {samples} from "./samples.js?v=110";
 import {exampleContracts} from "./example.js?v=57";
@@ -639,7 +639,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.28",
+    appVersion: "hauldeck-2.4.29",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -801,8 +801,7 @@ async function saveContract(sessionId, contractId) {
   clearCapture();
 
   await saveSession(autoAssignZones({ ...session, contracts, updatedAt: new Date().toISOString() }));
-  if(again)return startRescan(contract.id,true);
-  state.screen = {name:"dashboard",sessionId};
+  state.screen = again ? {name:"contract",sessionId,lastContractId:contract.id} : {name:"dashboard",sessionId};
   render();
 }
 

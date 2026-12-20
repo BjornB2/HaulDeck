@@ -251,7 +251,7 @@ export function deck(api){
   const scanner=()=>go("contract");
   let directory="",review=false;
   const shared=new Set();
-  const capture=()=>btn(captureLabel({},screen.rescan),captureNow,"hot","data-shoot");
+  const capture=()=>btn(captureLabel({}),captureNow,"hot","data-shoot");
   const timer=()=>btn("Link",link,"","data-delay-label");
   const started=!!s?.log?.length||!!s&&cargo(s).some(i=>i.loadedScu>0||i.unloadedScu>0);
   function openStop(stop){
@@ -270,8 +270,14 @@ export function deck(api){
     status="Scanner";title="Contract scanner";left="Grid preview";
     const draft=api.draft(),valid=!api.validate(draft).length;
     const panel=bindings.querySelector(".capture");
+    const last=screen.lastContractId&&s.contracts.find(c=>c.id===screen.lastContractId);
+    const rescanLast=()=>btn("Rescan amounts",()=>{
+      if(captureState.pending||captureState.message?.includes("cancel"))return;
+      api.startRescan(last.id,true);
+      captureNow();
+    },"mint","data-rescan-last");
     const inspect=()=>{
-      const win=popup("Contract scanner",'<div class="scanbox"></div>');
+      const win=popup("Contract scanner",(last?rescanLast():"")+'<div class="scanbox"></div>');
       win.querySelector(".scanbox").append(panel);
       win.onclose=()=>{if(root.isConnected){bindings.querySelector("main").append(panel);win.onclose=null}};
     };
@@ -348,13 +354,18 @@ export function deck(api){
       body='<div><small>New offer</small><strong>Open a contract in Star Citizen</strong></div>'+
         '<small data-read>Capture the offer, paste a screenshot or choose an image.</small>'+btn("Choose image / Review",inspect);
       foot=btn("Back to route",()=>go("dashboard"))+btn("Add manually",manual,"","data-manual")+capture();
+      if(last){
+        body='<div><small>Added to plan · '+last.quantityScu+' SCU</small><strong>'+esc(last.contractName)+'</strong></div>'+
+          '<small class="amber">Star Citizen can change SCU after acceptance. Open this contract in Accepted to check it.</small>'+
+          rescanLast()+'<small data-read>Use Capture now for the next offer.</small>'+btn("Choose image / Review",inspect);
+      }
       if(rescan){
         body='<div><small>Open Accepted in Star Citizen</small><strong>'+esc(target.contractName)+'</strong><small>'+
           esc(target.quantityScu+" SCU · "+(target.rewardAuec||"—")+" aUEC · "+target.pickupLocation)+'</small></div>'+
           '<small data-read>Open this contract, then capture or paste a screenshot.</small>'+btn("Choose image / Review",inspect);
         if(rescan.afterOffer){
           body='<small class="mint">Added to plan · Rescan amounts</small>'+body+
-            '<small class="amber">Star Citizen can change SCU after acceptance. Open this contract in Accepted, then select Rescan amounts.</small>';
+            '<small class="amber">Star Citizen can change SCU after acceptance. Open this contract in Accepted, then select Capture now.</small>';
           foot=btn("Back to route",()=>{api.clear();go("dashboard")})+btn("Skip check",cancel)+
             capture();
         }else foot=btn("Cancel",cancel)+capture();
@@ -507,16 +518,17 @@ export function deck(api){
     if(delay)delay.textContent=(captureState.local?"Local":"Link")+" · "+(captureState.delay||0)+"s";
     const shot=q("[data-shoot]");
     if(shot){
-      shot.textContent=captureLabel(captureState,screen.rescan);
+      shot.textContent=captureLabel(captureState);
       shot.disabled=captureState.pending;
+      root.querySelectorAll("[data-rescan-last]").forEach(b=>b.disabled=captureState.pending||!!captureState.message?.includes("cancel"));
       if(captureState.message&&!captureState.pending&&!captureState.message.includes("cancel"))q("[data-status]").textContent=captureState.message;
     }
   };
   refreshLive();
 }
 
-export function captureLabel(state,rescan){
+export function captureLabel(state){
   if(state.pending)return "Capturing…";
   if(state.message?.includes("cancel"))return "Cancel · "+state.message.split(" · ")[1];
-  return rescan?"Rescan amounts":"Capture now";
+  return "Capture now";
 }
