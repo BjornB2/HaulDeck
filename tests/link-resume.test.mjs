@@ -12,6 +12,8 @@ test("Safari reload uses the rotated tab key even when the automatic popup is bl
   const mocks={
     document:{createElement:()=>dialog,body:{append(){}}},
     location:{protocol:"https:",hash:""},
+    localStorage:{getItem:()=>null},
+    fetch:async()=>{throw new TypeError("LAN fetch blocked")},
     navigator:{userAgent:"Safari"},
     window:{open:()=>blocked?null:popup,addEventListener(k,f){listeners[k]=f},removeEventListener(k){delete listeners[k]}},
     sessionStorage:{getItem:()=>saved,setItem(k,v){saved=v},removeItem(){saved=null}},
@@ -29,11 +31,16 @@ test("Safari reload uses the rotated tab key even when the automatic popup is bl
     t.after(()=>old?Object.defineProperty(globalThis,k,old):delete globalThis[k]);
   }
   initLink({onTelemetry(){}});
-  assert.ok(dialog.open);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(!dialog.open);
   assert.equal(fields.connect.hidden,true);
   assert.equal(fields.retry.disabled,false);
   blocked=false;
-  fields.retry.onclick();
+  listeners.click({isTrusted:false});
+  assert.ok(listeners.click);
+  listeners.click({isTrusted:true});
+  assert.ok(!listeners.click);
+  assert.ok(!dialog.open);
   await new Promise(resolve=>setImmediate(resolve));
   listeners.message({origin:"http://"+ip+":48261",source:popup,data:{type:"answer"}});
   channel.onopen();

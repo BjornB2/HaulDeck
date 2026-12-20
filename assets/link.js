@@ -190,10 +190,17 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   const preferWindow=location.protocol==="https:" && !/Chrom(e|ium)\//.test(navigator.userAgent);
   el("popup-note").hidden=!preferWindow;
   let windowRequired=preferWindow||!!resume?.viaWindow;
+  // A reload has no user activation. If the LAN window is blocked,
+  // retry once during ordinary use without interrupting the original click.
+  function resumeOnClick(event){
+    if(!event.isTrusted)return;
+    window.removeEventListener("click",resumeOnClick,true);
+    if(!dialog.open&&resume&&!active)reconnect();
+  }
   function reconnect(automatic=false){
     if(!resume||active)return;
     el("ip").value=resume.ip;
-    connect(true,windowRequired,false,resume.token,automatic);
+    connect(true,!automatic&&windowRequired,false,resume.token,automatic);
   }
   el("retry").onclick=()=>reconnect();
   el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow||!el("blocked").hidden)};
@@ -203,6 +210,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   };
   async function connect(lan,useWindow=false,local=false,token="",automatic=false){
     if(active) return;
+    window.removeEventListener("click",resumeOnClick,true);
     el("blocked").hidden=true;
     el("popup-note").hidden=!preferWindow;
     el("join").textContent="Connect";
@@ -234,7 +242,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           end("Waiting for pop-up permission");
           if(token){
             show("Select Reconnect to open the Link window. No code needed.");
-            if(automatic)openLink();
+            if(automatic)window.addEventListener("click",resumeOnClick,true);
             return;
           }
           el("popup-note").hidden=true;
@@ -414,7 +422,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         if(token&&location.protocol!=="hauldeck:"){
           windowRequired=true;
           end("Select Reconnect to try the local Link window without a code.");
-          if(automatic)openLink();
+          if(automatic)connect(true,true,false,token,true);
           return;
         }
         el("window").hidden=location.protocol==="hauldeck:";

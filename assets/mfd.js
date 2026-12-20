@@ -1,7 +1,7 @@
 import {draw,entryRotation,shipControls} from "./map.js?v=86";
 import {cargo,aboard,planHold} from "./hold.js?v=86";
 import {activeVisit,localPlan} from "./stop.js?v=86";
-import {captureNow,captureState,openLink} from "./link.js?v=87";
+import {captureNow,captureState,openLink} from "./link.js?v=88";
 import {assess} from "./assessment.js?v=86";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
