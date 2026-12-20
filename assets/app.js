@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=84";
-import {assess} from "./assessment.js?v=83";
-import {samples} from "./samples.js?v=83";
+import {deck,updateDeck} from "./mfd.js?v=85";
+import {assess} from "./assessment.js?v=85";
+import {samples} from "./samples.js?v=85";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=83";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=83";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=83";
-import {visit,activeVisit,loadContract} from "./stop.js?v=83";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=83";
+import {readBackup} from "./backup.js?v=85";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=85";
+import {visit,activeVisit,loadContract} from "./stop.js?v=85";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=85";
 import {homeHero} from "./home.js?v=51";
 import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=83";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -935,7 +935,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.1",
+    appVersion: "hauldeck-2.4.2",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

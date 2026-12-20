@@ -170,11 +170,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     boxes.push(box);
     if(ramp)for(let i=x;i<x+w;i++)for(let k=z;k<z+h;k++)track(b,i,k).push(box);
     if(b.hard) hard+=w*d*h;
-    for(let j=y;j<y+d;j++) for(let i=x;i<x+w;i++) {
-      for(let k=z;k<z+h;k++) b.cells[(k*b.d+j)*b.w+i]=box;
-      for(let v=Math.max(0,j-gap);v<=Math.min(b.d-1,j+gap);v++)
-        for(let u=Math.max(0,i-gap);u<=Math.min(b.w-1,i+gap);u++) b.margin[v*b.w+u].add(name);
-    }
+    markCells(b,box,gap);
   }
   const remaining=new Map(items.map(i=>[i.id,i.loaded]));
   // Retain already confirmed positions before allocating future work.
@@ -256,8 +252,57 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     line.sort((a,b)=>depth(a)-depth(b));
     if(line.some((b,i)=>i && line[i-1].order>b.order))blocked=true;
   }
-  const buffer=bays.reduce((n,b)=>n+b.margin.filter((m,p)=>m.size&&!b.cells[p]).length*b.h,0);
+  const buffer=bufferSize(bays);
   return {items,bays,boxes,blocked,missing,hard,buffer,gap,entry};
+}
+
+function markCells(b,box,gap){
+  const {x,y,z,w,d,h,name}=box;
+  for(let j=y;j<y+d;j++) for(let i=x;i<x+w;i++) {
+    for(let k=z;k<z+h;k++) b.cells[(k*b.d+j)*b.w+i]=box;
+    for(let v=Math.max(0,j-gap);v<=Math.min(b.d-1,j+gap);v++)
+      for(let u=Math.max(0,i-gap);u<=Math.min(b.w-1,i+gap);u++) b.margin[v*b.w+u].add(name);
+  }
+}
+const bufferSize=bays=>bays.reduce((n,b)=>n+b.margin.filter((m,p)=>m.size&&!b.cells[p]).length*b.h,0);
+
+// Spread complete destination stacks only after choosing a feasible layout.
+// A translation along the bay preserves support and side-wall alignment.
+function alignStacks(plan){
+  if(plan.missing||plan.blocked)return;
+  for(const bay of plan.bays.slice(0,2)){
+    const boxes=plan.boxes.filter(b=>b.bay===bay.index);
+    if(boxes.some(b=>b.phase==="later"||!Number.isFinite(b.order)))continue;
+    const groups=new Map();
+    for(const box of boxes){
+      if(!groups.has(box.name))groups.set(box.name,{start:bay.d,end:0,order:box.order,boxes:[]});
+      const g=groups.get(box.name);
+      g.start=Math.min(g.start,box.y);
+      g.end=Math.max(g.end,box.y+box.d);
+      g.boxes.push(box);
+    }
+    const stacks=[...groups.values()].sort((a,b)=>a.order-b.order);
+    if(stacks.length<3)continue;
+    const free=bay.d-stacks.reduce((n,g)=>n+g.end-g.start,0);
+    if(free<(stacks.length-1)*Math.max(1,plan.gap))continue;
+    let cursor=0;
+    for(const [i,g] of stacks.entries()){
+      const depth=g.end-g.start;
+      const target=stacks.length===3&&i===1?
+        Math.max(cursor+plan.gap,Math.min(cursor+free-plan.gap,Math.round((bay.d-depth)/2))):
+        cursor+Math.round(i*free/(stacks.length-1));
+      g.shift=target-g.start;
+      cursor+=depth;
+    }
+    if(stacks.some(g=>g.shift&&g.boxes.some(b=>b.phase==="loaded")))continue;
+    bay.cells.fill(null);
+    for(const pad of bay.margin)pad.clear();
+    for(const g of stacks)for(const box of g.boxes){
+      box.y+=g.shift;
+      markCells(bay,box,plan.gap);
+    }
+  }
+  plan.buffer=bufferSize(plan.bays);
 }
 
 const planCache=new WeakMap();
@@ -317,6 +362,7 @@ export function planHold(session,stops,first="") {
     if(score(alt)<score(plan) || (fragmented(plan) && score(alt)===score(plan) &&
       alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
+  if(session.ship==="Drake Ironclad"&&!session.reverse&&preferred)alignStacks(plan);
   const result={...plan,preferred};
   planCache.set(session,{stops,first,result});
   return result;

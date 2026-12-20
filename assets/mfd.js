@@ -1,8 +1,8 @@
-import {draw,entryRotation,shipControls} from "./map.js?v=83";
-import {cargo,aboard,planHold} from "./hold.js?v=83";
-import {activeVisit,localPlan} from "./stop.js?v=83";
+import {draw,entryRotation,shipControls} from "./map.js?v=85";
+import {cargo,aboard,planHold} from "./hold.js?v=85";
+import {activeVisit,localPlan} from "./stop.js?v=85";
 import {captureNow,captureState,openLink} from "./link.js?v=83";
-import {assess} from "./assessment.js?v=83";
+import {assess} from "./assessment.js?v=85";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -17,6 +17,17 @@ export function stopAction(stop,live,started){
   return stop.unloadScu?"Start unloading":started?"Start loading":"Start run";
 }
 
+function bayHint(session,plan,boxes){
+  if(session.ship!=="Drake Ironclad"||session.reverse||!boxes.length)return "";
+  const index=boxes[0].bay;
+  if(index>1||boxes.some(b=>b.bay!==index))return "";
+  const bay=plan.bays[index];
+  const start=Math.min(...boxes.map(b=>b.y)),end=Math.max(...boxes.map(b=>b.y+b.d));
+  if(end-start>bay.d*.65)return "";
+  const center=(start+end)/2;
+  return bay.label+" · "+(center<bay.d/3?"Ramp end":center>2*bay.d/3?"Far end":"Middle");
+}
+
 // A zone number stays with its destination, including between pickup waves.
 export function stackList(session,plan,stops){
   return [...session.zones].sort((a,b)=>a.sortOrder-b.sortOrder).flatMap(zone=>{
@@ -28,7 +39,7 @@ export function stackList(session,plan,stops){
     const shown=boxes.reduce((n,b)=>n+b.size,0);
     const total=lines.reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0);
     const next=stops.find(stop=>stop.loads?.some(l=>lines.some(i=>i.id===l.id)));
-    const state=shown?"Bay "+[...new Set(boxes.map(b=>plan.bays[b.bay].label))].join(", "):
+    const state=shown?"Bay "+(bayHint(session,plan,boxes)||[...new Set(boxes.map(b=>plan.bays[b.bay].label))].join(", ")):
       next&&next!==stops[0]?"Later pickup · "+next.name:next&&plan.work?"Other load at "+next.name:"Outside current grid";
     return [{zone,lines,shown,total,state}];
   });
@@ -253,7 +264,7 @@ export function deck(api){
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
       body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · Match stack numbers</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
         (work.remaining>1?btn("Switch · "+work.remaining+(work.conflicts.length?" · Separate loads":" · Combine available"),switcher):"")+
-        list(rows.map(i=>row(i.commodity,"→ "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
+        list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':work.conflicts.length?'<small class="amber">Shared goods · '+esc(work.conflicts.join(", "))+'</small>':"");
       const done=()=>click('[data-action="load-contract"]');
       foot=back+undo+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
