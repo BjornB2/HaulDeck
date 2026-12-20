@@ -1,6 +1,6 @@
-import {deck,updateDeck} from "./mfd.js?v=100";
+import {deck,updateDeck} from "./mfd.js?v=101";
 import {assess} from "./assessment.js?v=99";
-import {samples} from "./samples.js?v=100";
+import {samples} from "./samples.js?v=101";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
@@ -9,7 +9,7 @@ import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold}
 import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=99";
 import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=99";
 import {homeHero} from "./home.js?v=51";
-import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=100";
+import { reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=101";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -54,9 +54,41 @@ document.addEventListener("paste", event => {
   receiveImage(image);
 });
 
+function startRescan(id){
+  clearCapture();
+  const {sessionId}=state.screen;
+  state.screen={name:"contract",sessionId,contractId:id,rescan:{back:{name:"load",sessionId,pickupChoice:id}}};
+  render();
+}
+
+async function finishRescan(save=false){
+  const {rescan,contractId}=state.screen;
+  if(!rescan)return;
+  const session=getCurrentSession();
+  const target=session.contracts.find(c=>c.id===contractId);
+  const correction=save&&reconcileScan(target,rescan.scan);
+  if(save&&(!correction?.items||correction.error))return;
+  clearCapture();
+  state.screen=rescan.back;
+  if(!save)return render();
+  pushUndo(session);
+  const changed=normalizeContract({...target,items:correction.items,updatedAt:new Date().toISOString()});
+  const contracts=session.contracts.map(c=>c.id===contractId?changed:c);
+  await saveSession(autoAssignZones({...session,contracts,updatedAt:changed.updatedAt}));
+}
+
 function applyScan(job,explicit){
   if(state.screen.name!=="contract")return;
   if(job.applied)return;
+  const {rescan,contractId}=state.screen;
+  if(rescan){
+    job.applied=true;
+    rescan.scan=structuredClone(job.draft);
+    rescan.result=reconcileScan(getCurrentSession().contracts.find(c=>c.id===contractId),rescan.scan);
+    rescan.warning=job.board?.checkAmounts|| (job.draft.review?.length?"Verify pickup":"");
+    render();
+    return;
+  }
   const current=collectDraftFromForm();
   const [line]=current.items;
   const blank=current.items.length===1&&!line.id&&!line.commodity&&!line.dropoffLocation&&
@@ -351,7 +383,7 @@ function render() {
         state.screen={name,sessionId,contractId}; render()
       },
       telemetry:()=>telemetry,signals,quantum,setting:changeSetting,start:setStartLocation,arrive:goToActions,
-      draft:collectDraftFromForm,validate:validateDraft,candidate:trial,save:saveContract,clear:clearCapture,
+      startRescan,finishRescan,draft:collectDraftFromForm,validate:validateDraft,candidate:trial,save:saveContract,clear:clearCapture,
       optimize:refineRoute,unload:i=>maxProgress(session.contracts.find(c=>c.items.includes(i)).id,i.id,"unload"),
       research:researching&&session?()=>samples(session):null});
   }
@@ -942,7 +974,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.17",
+    appVersion: "hauldeck-2.4.18",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1085,6 +1117,7 @@ function removeCargoLine(index) {
 }
 
 async function saveContract(sessionId, contractId) {
+  if(state.screen.rescan)return;
   const errorsElement = app.querySelector("#form-errors");
   const session = state.data.sessions.find((item) => item.id === sessionId);
   if (!session) return;
@@ -1685,7 +1718,7 @@ function getActionLocation() {
 
 function getRouteOrigin(session) {
   const fallback=state.activeLocation||session.routeLocation||session.startLocation;
-  return routeOrigin(fallback,telemetry?.location,state.screen.name==="load");
+  return routeOrigin(fallback,telemetry?.location,state.screen.name==="load"||!!state.screen.rescan);
 }
 
 function getNextRouteLocation(session) {

@@ -589,3 +589,26 @@ export function bindCapture(catalog, file, applyDraft) {
   if (capture) capture.update = update;
   update();
 }
+
+// A rescan may change quantities or recover a missing line, never remove progress.
+export function reconcileScan(contract,scan){
+  const key=(item,parent)=>JSON.stringify([item.commodity,item.pickupLocation||parent.pickupLocation,item.dropoffLocation]
+    .map(v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ")));
+  const mismatch={error:"Check the selected contract. Goods, pickups or destinations differ."};
+  if(!contract||!scan?.items?.length)return mismatch;
+  if(contract.rewardAuec&&scan.rewardAuec&&Number(contract.rewardAuec)!==Number(scan.rewardAuec))
+    return {error:"Reward differs. Check the selected contract."};
+  const existing=new Map(contract.items.map(i=>[key(i,contract),i]));
+  const incoming=new Map(scan.items.map(i=>[key(i,scan),i]));
+  if(existing.size!==contract.items.length||incoming.size!==scan.items.length)
+    return {error:"Identical cargo lines. Edit quantities manually."};
+  if([...existing.keys()].some(k=>!incoming.has(k)))return mismatch;
+  const items=[];
+  for(const [k,item] of incoming){
+    const old=existing.get(k),quantityScu=item.quantityScu;
+    if(!Number.isSafeInteger(quantityScu)||quantityScu<1)return {error:"Check missing SCU values."};
+    if(old&&quantityScu<old.loadedScu)return {error:"Scanned amount is below cargo already loaded."};
+    items.push(old?{...old,quantityScu}:{...item,pickupLocation:item.pickupLocation||scan.pickupLocation});
+  }
+  return {items,total:items.reduce((n,i)=>n+i.quantityScu,0)};
+}

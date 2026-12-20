@@ -1,4 +1,4 @@
-import {predicted} from "./samples.js?v=100";
+import {predicted} from "./samples.js?v=101";
 import {draw,entryRotation,shipControls} from "./map.js?v=99";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=99";
 import {activeVisit,localPlan} from "./stop.js?v=99";
@@ -236,7 +236,25 @@ export function deck(api){
       button.textContent=full?"Locations":"Grid";
     })+timer();
     const skip=()=>{api.clear();scanner()};
-    if(valid){
+    const rescan=screen.rescan;
+    const target=rescan&&s.contracts.find(c=>c.id===screen.contractId);
+    if(rescan)title="Rescan contract";
+    const cancel=()=>api.finishRescan(false);
+    if(rescan?.result){
+      const {items,total,error}=rescan.result;
+      const again=()=>api.startRescan(screen.contractId);
+      const old=i=>target.items.find(o=>o.id===i.id);
+      const difference=i=>(old(i)?.quantityScu??"New")+" → "+i.quantityScu+" SCU";
+      const changed=items?.some(i=>old(i)?.quantityScu!==i.quantityScu);
+      body='<div><small>Check contract · '+esc(target.contractName)+'</small><strong>'+
+        esc(error||target.quantityScu+" → "+total+" SCU")+'</strong></div>';
+      if(items)body+=list(items.map(i=>row(i.commodity,i.dropoffLocation,difference(i),()=>popup(i.commodity,
+        esc((i.pickupLocation||target.pickupLocation)+" → "+i.dropoffLocation+" · "+difference(i))))),narrow?1:3);
+      if(rescan.warning)body+='<small class="amber">'+esc(rescan.warning)+'</small>';
+      body+=btn("View scan",inspect);
+      foot=btn("Cancel",cancel)+btn("Scan again",again)+(changed?btn("Apply corrections",()=>api.finishRescan(true),"hot"):
+        error?"":btn("No changes · Back",cancel));
+    }else if(valid&&!rescan){
       const {candidate,contract}=api.candidate(s,draft);
       model=candidate;
       const after=routeFor(model),check=assess(model,after,new Set(contract.items.map(i=>i.id)));
@@ -285,6 +303,12 @@ export function deck(api){
       body='<div><small>New offer</small><strong>Open a contract in Star Citizen</strong></div>'+
         '<small data-read>Capture the offer, paste a screenshot or choose an image.</small>'+btn("Choose image / Review",inspect);
       foot=btn("Back to route",()=>go("dashboard"))+btn("Add manually",manual,"","data-manual")+capture();
+      if(rescan){
+        body='<div><small>Open Accepted in Star Citizen</small><strong>'+esc(target.contractName)+'</strong><small>'+
+          esc(target.quantityScu+" SCU · "+(target.rewardAuec||"—")+" aUEC · "+target.pickupLocation)+'</small></div>'+
+          '<small data-read>Open this contract, then capture or paste a screenshot.</small>'+btn("Choose image / Review",inspect);
+        foot=btn("Cancel",cancel)+capture();
+      }
       const sync=()=>{
         if(!root.isConnected)return observer.disconnect();
         const msg=panel.querySelector("p[role=status]").textContent;
@@ -336,7 +360,7 @@ export function deck(api){
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
-      foot=back+undo+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+      foot=back+undo+(!work.combined?btn("Rescan contract",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
       body=list(rows.map(i=>row(i.commodity,"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")),zoneFor(i))),narrow?2:4);
       foot=back+undo+btn("Freight details",details);

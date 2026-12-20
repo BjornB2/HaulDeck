@@ -239,3 +239,25 @@ test("two full scans can recover a missing 3 SCU delivery without discarding exi
   assert.equal(resolveAmounts([short,full,short],short,catalog).text,short);
   assert.equal(resolveAmounts([short,full,full.replace("/3","/4")],short,catalog).text,short);
 });
+
+import {reconcileScan} from "../assets/capture.js";
+test("rescan matches Stims by destination, preserves progress and rejects incomplete or different orders",()=>{
+  const contract={pickupLocation:"Port Tressler",rewardAuec:59000,items:["Depot","Greycat"].map((dropoffLocation,i)=>({
+    commodity:"Stims",dropoffLocation,id:"row"+i,quantityScu:5,loadedScu:i*4,unloadedScu:i,boxLimit:4
+  }))};
+  const before=structuredClone(contract);
+  const items=["Greycat","Depot"].map((dropoffLocation,i)=>({commodity:"Stims",dropoffLocation,quantityScu:i?5:8}));
+  const scan={pickupLocation:"Port Tressler",items};
+  const result=reconcileScan(contract,scan);
+  assert.equal(result.total,13);
+  assert.deepEqual(result.items[0],{...contract.items[1],quantityScu:8});
+  assert.deepEqual(result.items[1],contract.items[0]);
+  assert.ok(reconcileScan(contract,{...scan,items:items.slice(1)}).error);
+  assert.ok(reconcileScan(contract,{...scan,pickupLocation:"Levski"}).error);
+  assert.ok(reconcileScan(contract,{...scan,rewardAuec:61000}).error);
+  assert.ok(reconcileScan(contract,{...scan,items:[{...items[0],quantityScu:3},items[1]]}).error);
+  assert.ok(reconcileScan(contract,{...scan,items:[...items,items[0]]}).error);
+  const extra={...items[0],commodity:"Copper",quantityScu:3};
+  assert.equal(reconcileScan(contract,{...scan,items:[...items,extra]}).total,16);
+  assert.deepEqual(contract,before);
+});
