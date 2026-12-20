@@ -70,3 +70,13 @@ test("cargo tasks reuse the grid number and colour",()=>{
   assert.match(badge,/aria-label="Stack 2">2</);
   assert.equal(stackBadge(undefined),"");
 });
+
+import {containerEstimate} from "../assets/mfd.js";
+test("offer preview counts each cargo line separately at its own container limit",()=>{
+  const estimate=(amounts,boxLimit)=>containerEstimate(amounts.map(quantityScu=>({quantityScu,boxLimit})));
+  assert.deepEqual(estimate([111],8),{label:"Est. 16 containers",breakdown:"13 × 8 SCU · 1 × 4 SCU · 1 × 2 SCU · 1 × 1 SCU"});
+  assert.equal(estimate([44,42],8).label,"Est. 12 containers");
+  assert.equal(estimate([34,39,7,15],8).label,"Est. 19 containers");
+  assert.equal(estimate([32]).label,"Est. 1 container");
+  assert.equal(containerEstimate([{quantityScu:32,boxLimit:8},{quantityScu:32,boxLimit:32}]).label,"Est. 5 containers");
+});

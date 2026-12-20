@@ -1,3 +1,4 @@
+import {predicted} from "./samples.js?v=90";
 import {draw,entryRotation,shipControls} from "./map.js?v=90";
 import {cargo,aboard,planHold} from "./hold.js?v=90";
 import {activeVisit,localPlan} from "./stop.js?v=90";
@@ -6,6 +7,19 @@ import {assess} from "./assessment.js?v=90";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
+export function containerEstimate(items){
+  // The elevator packs each line separately, including its remainder.
+  const sizes=new Map();
+  for(const item of items){
+    for(const [size,count] of Object.entries(predicted(item.quantityScu,item.boxLimit||32))){
+      if(count)sizes.set(size,(sizes.get(size)||0)+count);
+    }
+  }
+  const total=[...sizes.values()].reduce((sum,n)=>sum+n,0);
+  const breakdown=[...sizes].sort(([a],[b])=>b-a).map(([size,n])=>n+" × "+size+" SCU").join(" · ");
+  return {label:"Est. "+total+(total===1?" container":" containers"),breakdown};
+}
+
 export function stackBadge(zone){
   if(!zone)return "";
   const color=/^#[0-9a-f]{6}$/i.test(zone.color)?zone.color:"#a1b9bd";
@@ -217,14 +231,21 @@ export function deck(api){
       const warn=check.missing||check.hard||check.incomplete||check.blocked||check.split||!s.ship;
       title=screen.scanSnapshot?"Scan · Check values":"Contract preview";
       status="Review";
+      const estimate=containerEstimate(contract.items);
       const info=()=>pages("Fit & route",[
+        estimate.label+" · "+estimate.breakdown,
         esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
         esc("Shared stops · "+([...hits].join(", ")||"None")),
         esc("New stops · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
         "Peak "+Math.max(0,...after.map(v=>v.onboardAfterScu))+" SCU · Estimated sizes. Confirm the accepted quantities."
       ]);
-      body=`<div><small>${contract.quantityScu} SCU · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
-        list(contract.items.map(i=>row(i.commodity,(i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation,i.quantityScu+" SCU",()=>popup(i.commodity,esc((i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+btn("Edit",manual)))),narrow?1:2)+
+      body=`<div><small>${contract.quantityScu} SCU · ${estimate.label} · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
+        list(contract.items.map(i=>{
+          const line=containerEstimate([i]);
+          const route=(i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation;
+          return row(i.commodity,route,i.quantityScu+" SCU",()=>popup(i.commodity,
+            esc(route+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+"<p>"+line.label+" · "+line.breakdown+"</p>"+btn("Edit",manual)));
+        }),narrow?1:2)+
         btn(esc(check.status)+" · "+hits.size+" shared stops",info,warn?"amber":"mint")+
         (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
       const save=()=>api.save(s.id,screen.contractId);
