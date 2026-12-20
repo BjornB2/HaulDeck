@@ -99,3 +99,12 @@ test("dashboard starts at live Port Tressler before the New Babbage return haul"
   assert.equal(routeOrigin(nb,null,false),nb);
   assert.equal(routeOrigin(nb,"Greycat",false),"Greycat");
 });
+
+import {stopImpact} from "../assets/mfd.js";
+test("review counts extra visits even at shared locations",()=>{
+  const stops=["Port Tressler","New Babbage"];
+  assert.equal(stopImpact(stops,stops),"No extra stops · 2 → 2");
+  assert.equal(stopImpact(stops,[...stops,stops[0]]),"+1 extra stop · 2 → 3");
+  assert.equal(stopImpact(stops,[...stops,...stops]),"+2 extra stops · 2 → 4");
+  assert.equal(stopImpact(stops,[],true),"Extra stops unknown");
+});

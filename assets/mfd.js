@@ -7,6 +7,14 @@ import {assess} from "./assessment.js?v=92";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
+export function stopImpact(before,after,incomplete=false){
+  if(incomplete)return "Extra stops unknown";
+  const delta=after.length-before.length;
+  const change=delta===0?"No extra stops":delta>0?"+"+delta+" extra stop"+(delta===1?"":"s"):
+    -delta+" fewer stop"+(delta===-1?"":"s");
+  return change+" · "+before.length+" → "+after.length;
+}
+
 export function containerEstimate(items){
   // The elevator packs each line separately, including its remainder.
   const sizes=new Map();
@@ -248,11 +256,13 @@ export function deck(api){
           screen.limitUnknown=false;
           api.paint();
         })).join("")+"</div>");
+      const impact=stopImpact(stops,after,check.incomplete);
       const info=()=>pages("Fit & route",[
+        impact,
         estimate.label+" · "+estimate.breakdown,
         esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
-        esc("Shared stops · "+([...hits].join(", ")||"None")),
-        esc("New stops · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
+        esc("Shared locations · "+([...hits].join(", ")||"None")),
+        esc("New locations · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
         "Peak "+Math.max(0,...after.map(v=>v.onboardAfterScu))+" SCU · Estimated sizes. Confirm the accepted quantities."
       ]);
       body=`<div><div class="between"><small>${contract.quantityScu} SCU · ${estimate.label} · ${esc(contract.rewardAuec||"—")} aUEC</small>${btn(screen.limitUnknown?"Verify · "+limitLabel:limitLabel,chooseLimit,screen.limitUnknown?"amber":"")}</div><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
@@ -262,7 +272,7 @@ export function deck(api){
           return row(i.commodity,route,i.quantityScu+" SCU",()=>popup(i.commodity,
             esc(route+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+"<p>"+line.label+" · "+line.breakdown+"</p>"+btn("Edit",manual)));
         }),narrow?1:2)+
-        btn(esc(check.status)+" · "+hits.size+" shared stops",info,warn?"amber":"mint")+
+        btn(esc(check.status)+"<br>"+impact,info,warn?"amber":"mint")+
         (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
       const save=()=>api.save(s.id,screen.contractId);
       foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
