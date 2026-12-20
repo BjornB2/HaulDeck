@@ -1,8 +1,8 @@
-import {deck,updateDeck} from "./mfd.js?v=86";
+import {deck,updateDeck} from "./mfd.js?v=87";
 import {assess} from "./assessment.js?v=86";
 import {samples} from "./samples.js?v=86";
 import {exampleContracts} from "./example.js?v=57";
-import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=83";
+import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=87";
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=86";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=86";
@@ -937,7 +937,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.3",
+    appVersion: "hauldeck-2.4.4",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

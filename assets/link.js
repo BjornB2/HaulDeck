@@ -67,7 +67,13 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     </details>
     <label>Capture delay<select data-delay><option value="0">Immediate</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
     <p>Playing on this PC? Choose a delay so you can switch from HaulDeck to Star Citizen after pressing Capture now. On a second device, choose Immediate.</p>
-    <div data-pair><button data-local>Find helper on this PC</button>
+    <div data-pair>
+      <div data-resume hidden>
+        <button class="primary" data-retry>Reconnect without code</button>
+        <p>Keep Link running. Reconnect in this tab within one minute of disconnecting. Allow the temporary Link window if prompted.</p>
+        <button data-new-code>Use a new code or another PC</button>
+      </div>
+      <button data-local>Find helper on this PC</button>
         <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
@@ -105,6 +111,18 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       else sessionStorage.removeItem("hd-resume");
     }catch{}
   }
+  function resumePanel(){
+    el("resume").hidden=!resume;
+    el("connect").hidden=el("local").hidden=!!resume;
+    el("retry").disabled=el("new-code").disabled=!!active;
+    if(resume)el("retry").textContent="Reconnect to "+resume.ip+" without code";
+  }
+  el("new-code").onclick=()=>{
+    remember(null);
+    resumePanel();
+    show("Enter the code shown by Link.");
+    el("pin").focus();
+  };
   function report(message="",pending=false){
     captureState.pending=pending;
     captureState.message=message;
@@ -140,6 +158,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     clearInterval(delayTimer);delayTimer=null;
     const peer=active;
     active=null;
+    resumePanel();
     resetCapture();
     sendCapture=null;
     captureState.connected=false;
@@ -170,12 +189,19 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   // Safari and Firefox may reject HTTPS-to-LAN HTTP fetch before it reaches Link.
   const preferWindow=location.protocol==="https:" && !/Chrom(e|ium)\//.test(navigator.userAgent);
   el("popup-note").hidden=!preferWindow;
+  let windowRequired=preferWindow||!!resume?.viaWindow;
+  function reconnect(automatic=false){
+    if(!resume||active)return;
+    el("ip").value=resume.ip;
+    connect(true,windowRequired,false,resume.token,automatic);
+  }
+  el("retry").onclick=()=>reconnect();
   el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow||!el("blocked").hidden)};
   el("window").onclick=()=>{
     if(resume&&el("ip").value===resume.ip&&!el("pin").value)connect(true,true,false,resume.token);
     else if(el("connect").reportValidity())connect(true,true);
   };
-  async function connect(lan,useWindow=false,local=false,token=""){
+  async function connect(lan,useWindow=false,local=false,token="",automatic=false){
     if(active) return;
     el("blocked").hidden=true;
     el("popup-note").hidden=!preferWindow;
@@ -191,6 +217,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       const address="http://"+ip+":48261";
       const offer=lan?null:decodeOffer(el("offer").value);
       peer=active=new RTCPeerConnection({iceServers:[]});
+      resumePanel();
       el("start").disabled=true;
       el("stop").hidden=false;
       el("join").disabled=true;
@@ -205,6 +232,11 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         const popup=window.open("about:blank","_blank","popup,width=380,height=180");
         if(!popup||popup.closed){
           end("Waiting for pop-up permission");
+          if(token){
+            show("Select Reconnect to open the Link window. No code needed.");
+            if(automatic)openLink();
+            return;
+          }
           el("popup-note").hidden=true;
           el("blocked").hidden=false;
           el("window").hidden=true;
@@ -257,7 +289,8 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
                 return end(token?"Session expired. Enter the new six-digit code.":"Incorrect code. Check the six digits on your game PC.");
               }
               if(lan&&!local&&frame.type==="resume"&&/^[a-f0-9]{64}$/.test(frame.token)){
-                remember({ip,token:frame.token});
+                windowRequired=useWindow||preferWindow;
+                remember({ip,token:frame.token,viaWindow:useWindow});
                 return;
               }
               if(lan && (frame.type==="game"||frame.type==="telemetry")){
@@ -326,9 +359,16 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         };
         if(useWindow){
           const {popup}=bridge;
+          let retries=0;
           const receive=e=>{
             if(!bridge||e.source!==bridge.popup||e.origin!==address)return;
             if(e.data?.type==="ready")bridge.popup.postMessage({type:description.type,sdp:description.sdp},address);
+            else if(token && e.data?.type==="failed" && retries++<6){
+              // The old WebRTC peer may still occupy Link during a refresh.
+              setTimeout(()=>{
+                if(peer===active&&bridge?.popup===popup&&!popup.closed)popup.location.replace(address+"/pair");
+              },600);
+            }
             else {window.removeEventListener("message",receive);popup.close();bridge=null;apply(e.data).catch(()=>end("Cannot read Link response."))}
           };
           bridge.receive=receive;
@@ -371,6 +411,12 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       if(useWindow)return end("Could not start local pairing. Check your browser’s pop-up and WebRTC settings.");
       if(local)return end("No local Link detected. Start the helper or pair via LAN.");
       if(lan){
+        if(token&&location.protocol!=="hauldeck:"){
+          windowRequired=true;
+          end("Select Reconnect to try the local Link window without a code.");
+          if(automatic)openLink();
+          return;
+        }
         el("window").hidden=location.protocol==="hauldeck:";
         end("Could not reach Link. Check the LAN address and firewall."+(el("window").hidden?"":" Allow local network access or try the local window."));
         if(!el("window").hidden)el("pin").value=token?"":pin;
@@ -391,8 +437,8 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   receiveFragment();
   el("local").onclick=()=>connect(true,false,true);
   window.addEventListener("pagehide",e=>{if(!e.persisted)active?.close()});
+  resumePanel();
   if(!dialog.open&&resume){
-    el("ip").value=resume.ip;
-    connect(true,false,false,resume.token);
+    reconnect(true);
   }else if(!dialog.open && (location.protocol==="hauldeck:"||location.origin==="https://bjornb2.github.io"))connect(true,false,true);
 }
