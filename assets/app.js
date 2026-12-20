@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=112";
-import {assess} from "./assessment.js?v=106";
-import {samples} from "./samples.js?v=110";
+import {deck,updateDeck} from "./mfd.js?v=113";
+import {assess} from "./assessment.js?v=113";
+import {samples} from "./samples.js?v=113";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=106";
-import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=106";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=107";
-import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=110";
+import {readBackup} from "./backup.js?v=113";
+import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=113";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=113";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=113";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -639,7 +639,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.29",
+    appVersion: "hauldeck-2.4.30",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),

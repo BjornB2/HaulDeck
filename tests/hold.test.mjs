@@ -640,3 +640,93 @@ test("switching contracts cannot leave purple singles suspended on another eleva
   assert.deepEqual(s,before);
   assert.equal(supportedLoad(plan(s),[{...s.pins[1],y:7,z:2}]),false);
 });
+
+function liftTrip(amounts,limit){
+  const s=run("Origin 400i",amounts);
+  s.contracts=s.contracts[0].items.map((item,k)=>({
+    id:"offer"+k,pickupLocation:"Hub",items:[{...item,boxLimit:limit}]
+  }));
+  const route=state=>{
+    const loads=state.contracts.flatMap(c=>c.items.filter(i=>!i.loadedScu).map(i=>({id:i.id,amount:i.quantityScu})));
+    return [{name:"Hub",sequence:1,loads,loadScu:loads.reduce((n,r)=>n+r.amount,0)},
+      ...amounts.map((n,k)=>({name:"Stop "+k,sequence:k+2,unloadScu:n,loads:[]}))];
+  };
+  return {s,route};
+}
+
+test("400i groups the 8, 10 and 9 SCU stacks through every contract loading order",()=>{
+  for(const order of ["012","021","102","120","201","210"]){
+    const {s,route}=liftTrip([8,10,9],4);
+    let state=s;
+    const before=planHold(s,route(s));
+    assert.equal(draw(before,s,"3D",-1,0).match(/<circle /g)?.length,3);
+    for(const k of order){
+      const id="offer"+k;
+      const next=loadContract(state,route(state),"Hub",id,id);
+      assert.ok(next);
+      for(const pin of state.pins||[])assert.ok(next.pins.some(b=>b.id===pin.id&&b.x===pin.x&&b.y===pin.y&&b.z===pin.z));
+      state=next;
+      const p=planHold(state,route(state));
+      checkGeometry(p);
+      assert.equal(p.missing,0);
+      assert.equal(draw(p,state,"3D",-1,0).match(/<circle /g)?.length,3);
+    }
+    assert.equal(state.pins.reduce((n,b)=>n+b.size,0),27);
+    const replay=assess(s,route(s),new Set(),true);
+    assert.deepEqual(replay.frames.map(f=>f.boxes.reduce((n,b)=>n+b.size,0)),[27,19,9,0]);
+  }
+});
+
+test("400i checks every three-stop load of 1–12 SCU per destination at four crate limits",()=>{
+  for(const limit of [1,2,4,8])for(let a=1;a<=12;a++)for(let b=1;b<=12;b++)for(let c=1;c<=12;c++){
+    const amounts=[a,b,c];
+    const {s,route}=liftTrip(amounts,limit);
+    const p=planHold(s,route(s));
+    checkGeometry(p);
+    assert.equal(p.boxes.reduce((n,b)=>n+b.size,0)+p.missing,a+b+c);
+    // Only three non-overlapping 2×2 footprints fit on the 3×7 lift.
+    const wide=limit<4?0:amounts.reduce((n,v)=>n+Math.ceil(Math.floor(v/4)/2),0);
+    assert.equal(p.missing>0,wide>3);
+    if(p.missing)continue;
+    checkConnected(p.boxes);
+  }
+});
+
+function checkConnected(all){
+  for(const name of new Set(all.map(b=>b.name))){
+    const boxes=all.filter(box=>box.name===name);
+    const connected=new Set([boxes[0]]);
+    for(const x of connected)for(const y of boxes){
+      const w=Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x);
+      const d=Math.min(x.y+x.d,y.y+y.d)-Math.max(x.y,y.y);
+      if(x.bay===y.bay&&w>=0&&d>=0&&w+d>0)connected.add(y);
+    }
+    assert.equal(connected.size,boxes.length,name);
+  }
+}
+
+test("Ironclad keeps shared destinations together across 120 mixed contract runs",()=>{
+  for(let k=0;k<120;k++){
+    const amounts=Array.from({length:6},(_,i)=>1+(k*31+i*7+i*k)%13);
+    let s=run("Drake Ironclad",amounts);
+    s.contracts=[0,1,2].map(j=>({
+      id:"c"+j,pickupLocation:"Hub",
+      items:s.contracts[0].items.slice(j*2,j*2+2).map((b,i)=>({
+        ...b,dropoffLocation:"Stop "+((j+i)%3),boxLimit:[1,2,4,8][(k+j)%4]
+      }))
+    }));
+    for(const j of [k%3,(k+1)%3,(k+2)%3]){
+      const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+      const id="c"+j;
+      const work=activeVisit(s,stops,"Hub",id);
+      assert.equal(work.loadScu,amounts[2*j]+amounts[2*j+1]);
+      const p=localPlan(s,stops,work);
+      checkGeometry(p);
+      checkConnected(p.boxes);
+      const next=loadContract(s,stops,"Hub",id,id);
+      for(const pin of s.pins||[])assert.ok(next.pins.some(b=>b.id===pin.id&&b.bay===pin.bay&&b.x===pin.x&&b.y===pin.y&&b.z===pin.z));
+      s=next;
+    }
+    assert.deepEqual(s.contracts.flatMap(c=>c.items.map(i=>i.loadedScu)),amounts);
+  }
+});

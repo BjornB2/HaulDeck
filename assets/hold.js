@@ -136,7 +136,7 @@ export const fixedCrates=s=>s.packing==="Largest first" ||
   (!s.packing && (s.ship?.startsWith("Drake Ironclad") || s.ship==="Origin 400i"));
 
 // Predict the freight elevator inventory before considering any bay geometry.
-function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false, limit=Infinity) {
+function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false, limit=Infinity, compact="") {
   const [entry,grids]=ships[session.ship];
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
@@ -144,7 +144,9 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     return {w,d,h,index,max,label,hard,cells:Array(w*d*h).fill(null),margin:Array.from({length:w*d},()=>new Set())};
   });
   const sequence=[...bays].sort((a,b)=>Number(a.max===1)-Number(b.max===1)||Number(a.hard)-Number(b.hard));
-  const ramp=["Front","Rear","Side"].includes(entry);
+  // The Ironclad wall variant reserves the inside four columns for side access.
+  const wall=compact==="wall";
+  const ramp=!wall&&["Front","Rear","Side"].includes(entry);
   const extended=session.ship==="Drake Ironclad"&&!session.reverse;
   const lane=b=>extended&&b.index<4?b.index%2:b.index;
   const offset=b=>extended&&[2,3].includes(b.index)?20:0;
@@ -213,7 +215,10 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
   if(largeFirst)choices.sort((a,b)=>Number(a.bay.max===1)-Number(b.bay.max===1) ||
     Number(a.bay.hard)-Number(b.bay.hard) || b.crate[0]-a.crate[0]);
   function find(item,n,phase,required) {
+    const peers=compact?boxes.filter(b=>b.name===item.name):[];
+    let best,score=Infinity;
     for(const {bay,crate:[size,a,b,h]} of choices) {
+      if(wall&&(bay.index!==1||a>2||b>2))continue;
       if(required && size!==required)continue;
       const {w:W,d:D,h:H,index}=bay;
       // Try a shallow last row to avoid leaving thin strips for the next destination.
@@ -228,12 +233,26 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
           const col=deep?a:b,z=deep?b:a;
           const right=extended && index%2===1;
           const x=right?W-w-col:col;
+          if(wall&&x<4)continue;
           const depth=deep?usable-d-t:t;
           const y=session.reverse?D-d-depth:depth;
-          if(fits(bay,x,y,z,w,d,item,phase)&&reachable(bay,x,y,z,w,d,h,item,phase)) return {bay:index,x,y,z,w,d,h,size};
+          if(!fits(bay,x,y,z,w,d,item,phase)||!reachable(bay,x,y,z,w,d,h,item,phase))continue;
+          const candidate={bay:index,x,y,z,w,d,h,size};
+          if(wall)candidate.sideAccess=true;
+          if(!peers.length)return candidate;
+          // Prefer supported vertical space, then a shared edge over corner contact.
+          if(z)return candidate;
+          for(const other of peers){
+            const dx=Math.max(x-other.x-other.w,other.x-x-w);
+            const dy=Math.max(y-other.y-other.d,other.y-y-d);
+            const separation=Math.max(0,dx)+Math.max(0,dy);
+            const distance=100*separation+10*(dx===0&&dy===0)+Math.abs(2*(y-other.y)+d-other.d)+Math.abs(2*(x-other.x)+w-other.w);
+            if(distance<score){score=distance;best=candidate}
+          }
         }
       }
     }
+    return best;
   }
   const fixed=fixedCrates(session);
   for(const item of deep?[...items].sort((a,b)=>b.order-a.order):items) {
@@ -496,14 +515,43 @@ function fillWallGap(plan){
   plan.buffer=bufferSize(plan.bays);
 }
 const planCache=new WeakMap();
+// Count disconnected destination footprints on a single lift. The floor is
+// sufficient because every layer must rest on cargo for the same destination.
+function extraStacks(bay){
+  const seen=new Set(),names=new Set();
+  let extra=0;
+  for(let i=0;i<bay.w*bay.d;i++){
+    const name=bay.cells[i]?.name;
+    if(!name||seen.has(i))continue;
+    if(names.has(name))extra++;
+    names.add(name);
+    const queue=[i];
+    seen.add(i);
+    for(const pos of queue){
+      const x=pos%bay.w;
+      for(const next of [pos-bay.w,pos+bay.w,x?pos-1:-1,x+1<bay.w?pos+1:-1]){
+        if(next>=bay.w*bay.d||seen.has(next)||bay.cells[next]?.name!==name)continue;
+        queue.push(next);
+        seen.add(next);
+      }
+    }
+  }
+  return extra;
+}
+
 export function planHold(session,stops,first="") {
   const cached=planCache.get(session);
   if(cached?.stops===stops&&cached.first===first)return cached.result;
   const items=wave(session,stops,first);
   const preferred=session.spacing==="Capacity"?0:2;
+  const lift=ships[session.ship][0]==="Lift"&&ships[session.ship][1].length===1&&fixedCrates(session);
   function layout(gap) {
     const ramp=fixedCrates(session)&&["Front","Rear","Side"].includes(ships[session.ship][0]);
     let best=pack(session,items,gap,0,false,ramp);
+    if(lift){
+      const grouped=pack(session,items,gap,0,false,false,Infinity,"lift");
+      if(grouped.missing<best.missing||grouped.missing===best.missing&&extraStacks(grouped.bays[0])<=extraStacks(best.bays[0]))best=grouped;
+    }
     if(ramp&&items.length){
       // First reserve the shortest workable approach from the ramp. Pack from
       // its far edge toward the exit, never translating confirmed placements.
@@ -545,11 +593,12 @@ export function planHold(session,stops,first="") {
   // Balanced may give up one gap if it avoids a run of tiny filler crates.
   const fragmented=p=>session.spacing==="Balanced" &&
     p.boxes.filter(b=>b.phase!=="loaded"&&b.size<=2).length>=6;
+  const splitLift=p=>lift&&session.spacing==="Balanced"&&extraStacks(p.bays[0])>0;
   let plan=layout(preferred);
-  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || fragmented(plan));gap--) {
+  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || fragmented(plan) || splitLift(plan));gap--) {
     const alt=layout(gap);
     const score=p=>p.missing*100000+Number(p.blocked)*10000+(session.spacing==="Comfort"?0:p.hard);
-    if(score(alt)<score(plan) || (fragmented(plan) && score(alt)===score(plan) &&
+    if(score(alt)<score(plan) || (splitLift(plan)&&score(alt)===score(plan)&&extraStacks(alt.bays[0])<extraStacks(plan.bays[0])) || (fragmented(plan) && score(alt)===score(plan) &&
       alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
   if(session.ship==="Drake Ironclad"&&!session.reverse&&preferred)alignStacks(plan);
@@ -571,6 +620,24 @@ export function planHold(session,stops,first="") {
     topUpDestination(plan);
     joinWallStacks(plan);
     if(preferred)fillWallGap(plan);
+    // Only try the wall if the whole wave can fit in the two outer columns.
+    // Repack pending boxes together so switching contracts preserves the aisle.
+    const wallCapacity=2*plan.bays[1].d*plan.bays[1].h;
+    const small=plan.boxes.reduce((n,b)=>n+b.size,0)<=wallCapacity&&plan.boxes.every(b=>b.w<=2&&b.d<=2&&(b.phase!=="loaded"||b.bay===1&&b.x>=4));
+    const across=plan.boxes.some(b=>b.bay!==1);
+    const reserve=items.filter(i=>i.next||i.later).length>1&&plan.boxes.some(b=>b.x<4);
+    if(fixedCrates(session)&&!plan.missing&&small&&(across||reserve||extraStacks(plan.bays[1]))){
+      for(let gap=plan.gap;gap>=0;gap--){
+        const alt=pack(session,items,gap,0,false,false,Infinity,"wall");
+        if(alt.missing||alt.boxes.length>plan.boxes.length||extraStacks(alt.bays[1])>0)continue;
+        if(alt.boxes.every(b=>b.phase==="next")){
+          alignStacks(alt);
+          for(const b of alt.boxes)delete b.sideAccess;
+        }
+        plan=alt;
+        break;
+      }
+    }
   }
   const result={...plan,preferred};
   planCache.set(session,{stops,first,result});
