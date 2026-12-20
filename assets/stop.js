@@ -1,13 +1,8 @@
 import {planHold, cargo, pickupOrder} from "./hold.js?v=92";
 
-// Only promote a live location with actionable cargo. Keep manual visits
-// and explicitly pinned itineraries under the user's control.
-export function routeOrigin(s,fallback,live,visiting){
-  if(!live||visiting||s.pinnedStop)return fallback;
-  const here=s.contracts.some(c=>c.status!=="cancelled"&&c.items.some(i=>
-    (i.pickupLocation||c.pickupLocation)===live&&i.loadedScu<i.quantityScu||
-    i.dropoffLocation===live&&i.loadedScu>i.unloadedScu));
-  return here?live:fallback;
+// A pin selects a destination, never the point of departure.
+export function routeOrigin(fallback,live,visiting){
+  return visiting?fallback:live||fallback;
 }
 
 // A visit is scoped to the selected location even once the planner advances.

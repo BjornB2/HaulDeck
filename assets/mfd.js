@@ -1,7 +1,7 @@
 import {predicted} from "./samples.js?v=94";
-import {draw,entryRotation,shipControls} from "./map.js?v=94";
+import {draw,entryRotation,shipControls} from "./map.js?v=95";
 import {cargo,aboard,planHold} from "./hold.js?v=92";
-import {activeVisit,localPlan} from "./stop.js?v=94";
+import {activeVisit,localPlan} from "./stop.js?v=95";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
 import {assess} from "./assessment.js?v=92";
 
@@ -196,6 +196,8 @@ export function deck(api){
   const locationList=[...new Set(stops.map(r=>r.name))];
   const places=()=>pages("Already on this route",locationList.length?locationList.map((n,i)=>esc((i+1)+" · "+n)):["No stops yet"]);
   const scanner=()=>go("contract");
+  let directory="",review=false;
+  const shared=new Set();
   const capture=()=>btn("Capture now",captureNow,"hot","data-shoot");
   const timer=()=>btn("Link",link,"","data-delay-label");
   const started=!!s?.log?.length||!!s&&cargo(s).some(i=>i.loadedScu>0||i.unloadedScu>0);
@@ -220,14 +222,20 @@ export function deck(api){
       win.querySelector(".scanbox").append(panel);
       win.onclose=()=>{if(root.isConnected){classic.querySelector("main").append(panel);win.onclose=null}};
     };
-    legend=btn("Route · "+locationList.length,places)+timer();
+    left="Already on route · "+locationList.length;
+    legend=btn("All locations",places)+btn("Grid",button=>{
+      const full=q(".scan-layout").classList.toggle("grid-only");
+      button.textContent=full?"Locations":"Grid";
+    })+timer();
     const skip=()=>{api.clear();scanner()};
     if(valid){
       const {candidate,contract}=api.candidate(s,draft);
       model=candidate;
       const after=routeFor(model),check=assess(model,after,new Set(contract.items.map(i=>i.id)));
       plan=check.grid|| (model.ship?planHold(model,after):null);
+      review=true;
       const hits=new Set(contract.items.flatMap(i=>[i.pickupLocation||contract.pickupLocation,i.dropoffLocation]).filter(n=>locationList.includes(n)));
+      for(const name of hits)shared.add(name);
       const warn=check.missing||check.hard||check.incomplete||check.blocked||check.split||!s.ship;
       title=screen.scanSnapshot?"Scan · Check values":"Contract preview";
       status="Review";
@@ -259,14 +267,9 @@ export function deck(api){
       const save=()=>api.save(s.id,screen.contractId);
       foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
     }else{
-      const names=locationList.map(n=>{
-        const visits=stops.filter(v=>v.name===n).length;
-        return btn("<span>"+esc(n)+"</span><em>"+(visits>1?visits+"× ":"")+"›</em>",places,"entry route-place");
-      });
-      const limit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
-      body='<small>Already on route · '+locationList.length+' locations</small>'+ (list(names,limit)||'<h2>Capture one offer</h2>')+
-        '<small data-read>Paste an image or choose a screenshot</small>'+btn("Choose image / Review",inspect);
-      foot=btn("Back",()=>go("dashboard"))+btn("Manual",manual)+btn("Skip",skip)+capture();
+      body='<div><small>New offer</small><strong>Open a contract in Star Citizen</strong></div>'+
+        '<small data-read>Capture the offer, paste a screenshot or choose an image.</small>'+btn("Choose image / Review",inspect);
+      foot=btn("Back to route",()=>go("dashboard"))+btn("Add manually",manual,"","data-manual")+capture();
       const sync=()=>{
         if(!root.isConnected)return observer.disconnect();
         const msg=panel.querySelector("p[role=status]").textContent;
@@ -276,6 +279,14 @@ export function deck(api){
       const observer=new MutationObserver(sync);observer.observe(panel,{subtree:true,childList:true});
       queueMicrotask(sync);
     }
+    directory=locationList.map((name,i)=>{
+      const visits=stops.filter(v=>v.name===name);
+      const totals=visits.reduce((a,v)=>[a[0]+v.loadScu,a[1]+v.unloadScu],[0,0]);
+      const match=shared.has(name);
+      return btn("<b>"+(match?"✓":i+1)+"</b><span>"+esc(name)+"</span>"+(visits.length>1?visits.length+"×":""),
+        ()=>popup(name,"Load "+totals[0]+" SCU · Unload "+totals[1]+" SCU"+(match?" · Shared with this offer":"")),
+        "place"+(match?" mint":""));
+    }).join("")||"<small>No stops planned yet</small>";
   }else if(loading){
     title=(work.phase==="unload"?"Unload":work.phase==="load"?"Load":"Stop")+" · "+esc(location);status=work.phase;
     const back=btn("Route",()=>go("dashboard"));
@@ -314,16 +325,38 @@ export function deck(api){
     body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))),null,"entry route-stop")),routeLimit)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
     body+=btn("Contracts · "+s.contracts.length,contracts);
-    foot=btn("Ship",settings)+btn("Add manually",scanner)+capture()+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");
+    foot=btn("Ship",settings)+btn("Add manually",()=>{scanner();app.querySelector("#deck [data-manual]")?.click()})+btn("Contract scanner",scanner,"hot")+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");
   }
   const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;
+  const scanLayout=()=>'<div class="scan-layout '+(review?"review":"")+'"><div class="directory">'+directory+'</div><div class="scan-grid">'+visual()+'</div></div>';
   const repaint=()=>q(".visual").innerHTML=visual();
   if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",details);
   const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.beam;
   root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",link,"mint","data-live")}${btn("Tools",tools)}</header>
   <div class="strip"><div><small>Location</small><strong data-loc>${esc(location||s?.startLocation||"—")}</strong></div><div><small>Operation</small><strong class="amber" data-status>${esc(status)}</strong></div><div><small>On board · SCU</small><strong>${s?aboard(s)+" / "+(s.shipCapacityScu||"—"):"—"}</strong></div><div class="wide"><small>${esc(first?.statusLabel||"Next stop")}</small><strong data-next>${esc(first?.name||"—")}</strong></div></div>
-  <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${visual()}</div><div class="legend">${legend}</div></div>
+  <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${scan?scanLayout():visual()}</div><div class="legend">${legend}</div></div>
   <div class="pane"><div class="bar">02 / ${title}</div><div class="readout">${body}</div><div></div></div></div><footer>${foot}</footer><dialog class="hd-pop"></dialog>`;
+  if(scan&&locationList.length){
+    const box=q(".directory"),entries=[...box.children];
+    let start=0;
+    const fit=()=>{
+      const columns=box.clientWidth>=640?2:1;
+      const rows=Math.max(1,Math.floor(box.clientHeight/Math.max(28,parseFloat(getComputedStyle(box).fontSize)*2.1)));
+      const size=columns*rows;
+      start=Math.min(start,Math.floor((entries.length-1)/size)*size);
+      box.style.gridTemplateColumns="repeat("+columns+",minmax(0,1fr))";
+      for(const [i,entry] of entries.entries())entry.hidden=i<start||i>=start+size;
+      const nav=q(".legend button");
+      nav.textContent=size<entries.length?"Locations "+(1+Math.floor(start/size))+"/"+Math.ceil(entries.length/size)+" ›":"All locations";
+      nav.onclick=e=>{
+        e.stopPropagation();
+        if(size>=entries.length)return places();
+        start=start+size>=entries.length?0:start+size;
+        fit();
+      };
+    };
+    fit();
+  }
   if(plan&&!scan){
     const absent=stackList(model,plan,stops).filter(r=>!r.shown);
     if(absent.length){

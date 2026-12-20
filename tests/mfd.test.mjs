@@ -90,12 +90,12 @@ test("dashboard starts at live Port Tressler before the New Babbage return haul"
     {pickupLocation:nb,items:[line("w",12,pt)]},
     {pickupLocation:pt,items:[line("a",20,"Greycat"),line("b",13,"Sakura"),line("c",14,"Depot")]}
   ]};
-  const startLocation=routeOrigin(s,nb,pt,false);
+  const startLocation=routeOrigin(nb,pt,false);
   const [first]=getRouteChecklist(s,{startLocation,forceStartStop:true});
   assert.equal(first.name,pt);
   assert.equal(first.loadScu,47);
   assert.equal(first.unloadScu,0);
-  assert.equal(routeOrigin(s,nb,pt,true),nb);
-  assert.equal(routeOrigin({...s,pinnedStop:nb},nb,pt,false),nb);
-  assert.equal(routeOrigin(s,nb,"Greycat",false),nb);
+  assert.equal(routeOrigin(nb,pt,true),nb);
+  assert.equal(routeOrigin(nb,null,false),nb);
+  assert.equal(routeOrigin(nb,"Greycat",false),"Greycat");
 });

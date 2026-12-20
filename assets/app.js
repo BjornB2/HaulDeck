@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=94";
+import {deck,updateDeck} from "./mfd.js?v=95";
 import {assess} from "./assessment.js?v=92";
 import {samples} from "./samples.js?v=94";
 import {exampleContracts} from "./example.js?v=57";
@@ -6,8 +6,8 @@ import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.
 import {updateCrew,openCrew} from "./crew.js?v=51";
 import {readBackup} from "./backup.js?v=92";
 import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=92";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=94";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=94";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=95";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=95";
 import {homeHero} from "./home.js?v=51";
 import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=94";
 import { freightRows, handIn } from "./freight.js?v=51";
@@ -124,8 +124,9 @@ async function boot() {
       if(frame?.ship)lastShip={name:frame.ship,time:Date.now()};
       if(!frame)lastShip=null;
       const session=getCurrentSession();
-      if(!classic&&state.screen.name==="dashboard"&&session&&
+      if(!classic&&["dashboard","contract"].includes(state.screen.name)&&session&&
         routeCache.get(session)?.startLocation!==getRouteOrigin(session)&&!document.querySelector("dialog[open]")){
+        if(state.screen.name==="contract")state.screen.preset=collectDraftFromForm();
         render();
       }else updateTelemetry();
     }});
@@ -941,7 +942,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.11",
+    appVersion: "hauldeck-2.4.12",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1682,7 +1683,7 @@ function getActionLocation() {
 
 function getRouteOrigin(session) {
   const fallback=state.activeLocation||session.routeLocation||session.startLocation;
-  return routeOrigin(session,fallback,telemetry?.location,state.screen.name==="load");
+  return routeOrigin(fallback,telemetry?.location,state.screen.name==="load");
 }
 
 function getNextRouteLocation(session) {

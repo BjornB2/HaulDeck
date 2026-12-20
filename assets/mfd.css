@@ -74,3 +74,13 @@ body.deck-open .app-shell{display:none!important}
 #deck .readout .entry.route-place{padding:.37em .65em;font-size:.95em;line-height:1.15}
 #deck .readout .entry.route-stop{font-size:.87em;line-height:1.08;padding:.24em .65em}
 #deck .route-stop small{line-height:1.12;letter-spacing:.025em}
+#deck .scan-layout{position:absolute;inset:0;display:grid;grid-template-rows:1fr;padding:.55em}
+#deck .scan-layout.review{grid-template-rows:48% 52%}
+#deck .directory{display:grid;align-content:start;min-height:0;column-gap:.6em}
+#deck .directory .place{display:flex;align-items:center;text-align:left;gap:.55em;background:#102127;text-transform:none;font:inherit;letter-spacing:0;border:0;border-bottom:1px solid var(--line);padding:0 .4em;height:max(28px,2.1em)}
+#deck .directory .place[hidden],#deck .grid-only .directory,#deck .scan-grid{display:none}
+#deck .place span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#deck .place b{width:1.55em;text-align:center;color:inherit}
+#deck .place:hover{background:#1b3338}
+#deck .scan-layout:is(.review,.grid-only) .scan-grid{display:block;position:relative;min-height:0}
+#deck .scan-layout.grid-only{grid-template-rows:1fr}
