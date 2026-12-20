@@ -538,3 +538,23 @@ test("Ironclad moves stack four through the aisle into the wide opening between 
   assert.equal(after.blocked,false);
   assert.deepEqual(after.boxes.filter(b=>b.sideAccess).map(b=>b.y),moved.map(b=>b.y));
 });
+
+test("Ironclad reserves the wall gap in per-contract view with two other pickups pending",()=>{
+  const items=[9,6,8,5,5,6,8].map((n,i)=>({id:"row"+i,quantityScu:n,commodity:"Stims",loadedScu:i<3?n:0,unloadedScu:0,boxLimit:4,dropoffLocation:"Stop "+[0,1,2,2,3,4,5][i]}))
+  const s=assignSections({ship:"Drake Ironclad",spacing:"Balanced",beam:"Ship tractor",zones:[],contracts:[[0,1,2],[3,4],[5],[6]].map((ids,i)=>({id:"c"+i,pickupLocation:"Hub",items:ids.map(i=>items[i])}))},["#123456"]);
+  s.pins=[18,6,0].flatMap((y,i)=>[0,1,2].filter(z=>z<2||i===0).map(z=>({bay:1,id:items[i].id,name:items[i].dropoffLocation,x:z===2?5:4,y,z,w:z===2?1:2,d:z===2||i===1&&z===1?1:2,h:1,size:z===2?1:i===1&&z===1?2:4})));
+  const stops=[{name:"Hub",loadScu:24,loads:items.slice(3).map(i=>({id:i.id,amount:i.quantityScu}))},...[2,1,3,4,5,0].map((n,i)=>({name:"Stop "+n,unloadScu:5,sequence:i+2,loads:[]}))];
+  const selected=activeVisit(s,stops,"Hub","c1");
+  const view=localPlan(s,stops,selected);
+  const loaded=loadContract(s,stops,"Hub","c1","c1");
+  const remaining=[{...stops[0],loads:stops[0].loads.slice(2),loadScu:14},...stops.slice(1)];
+  const next=planHold(loaded,remaining)
+  checkGeometry(next);
+  assert.equal(next.blocked,false);
+  const position=p=>p.boxes.filter(b=>b.id==="row4").map(b=>[b.x,b.y,b.z]);
+  assert.deepEqual(position(view),[[4,10,0],[5,10,1]]);
+  assert.deepEqual(position(next),position(view));
+  assert.ok(view.boxes.some(b=>b.id==="row3"&&b.z===2&&b.y===0));
+  assert.equal(selected.loadScu,10);
+  assert.equal(selected.remaining,3);
+});

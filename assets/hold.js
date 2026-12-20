@@ -337,41 +337,69 @@ function alignStacks(plan){
 // A short stack can travel straight down the inner aisle, then slide
 // sideways into a clear opening. Require space for the reverse move too.
 function fillWallGap(plan){
-  if(plan.missing||plan.blocked||plan.boxes.some(b=>b.bay===3||b.phase==="later"))return;
+  if(plan.missing||plan.blocked||plan.boxes.some(b=>b.bay===3))return;
   const bay=plan.bays[1],boxes=plan.boxes.filter(b=>b.bay===1);
-  const fixed=boxes.filter(b=>b.phase==="loaded");
-  if(fixed.some(b=>b.x<2)||new Set(fixed.map(b=>b.name)).size<2)return;
-  const moving=boxes.filter(b=>b.phase==="next"&&!fixed.some(f=>f.name===b.name));
-  if(new Set(moving.map(b=>b.name)).size!==1||moving.some(b=>b.w>2))return;
-  const rest=boxes.filter(b=>!moving.includes(b));
-  if(rest.some(b=>b.x<2)||moving.every(b=>b.x>=bay.w-2))return;
-  const right=Math.max(...moving.map(b=>b.x+b.w));
-  const start=Math.min(...moving.map(b=>b.y));
-  const size=Math.max(...moving.map(b=>b.y+b.d))-start;
-  if(size>4||moving.some(b=>right-b.x>2))return;
-  const occupied=Array.from({length:bay.d},(_,y)=>rest.some(b=>b.y<=y&&y<b.y+b.d));
-  let best=0,target;
-  for(let i=1;i<bay.d;i++){
-    if(!occupied[i-1]||occupied[i])continue;
-    let end=i;
-    while(end<bay.d&&!occupied[end])end++;
-    const free=end-i;
-    if(end===bay.d||free<size+2*Math.max(1,plan.gap)||free<=best)continue;
-    best=free;
-    target=i+Math.floor((free-size)/2);
+  const fixed=new Set(boxes.filter(b=>b.phase==="loaded").map(b=>b.name));
+  if(fixed.size<2)return;
+  // localPlan hides the other contracts. Allocate their columns as a group
+  // so a hidden crate cannot occupy the aisle or split another stack.
+  const groups=new Map(),rest=[];
+  for(const b of boxes){
+    if(fixed.has(b.name)){rest.push(b);continue}
+    if(!groups.has(b.name))groups.set(b.name,[]);
+    groups.get(b.name).push(b);
   }
-  if(target===undefined)return;
-  for(const box of moving){
-    box.x+=bay.w-right;
-    box.y+=target-start;
-    box.sideAccess=true;
+  if(!groups.size||rest.some(b=>b.x<2))return;
+  const columns=[];
+  for(const group of groups.values()){
+    const sorted=group.slice().sort((a,b)=>Number(a.phase==="later")-Number(b.phase==="later")||b.size-a.size);
+    let z=0,w=2,d=2;
+    const column=[];
+    for(const box of sorted){
+      if(box.w>w||box.d>d){
+        if(box.d>w||box.w>d)return;
+        [w,d]=[box.d,box.w];
+      }else [w,d]=[box.w,box.d];
+      column.push({...box,w,d,x:bay.w-w,z,sideAccess:true});
+      z+=box.h;
+    }
+    if(z>bay.h)return;
+    columns.push(column);
   }
+  // Prefer a broad opening, then the end closer to the ramp for early drops.
+  columns.sort((a,b)=>Number(a[0].phase==="later")-Number(b[0].phase==="later")||a[0].order-b[0].order);
+  const gaps=[];
+  for(let y=0;y<bay.d;){
+    const occupied=i=>rest.some(b=>b.y<=i&&i<b.y+b.d);
+    if(occupied(y)){y++;continue}
+    const start=y;
+    while(y<bay.d&&!occupied(y))y++;
+    if(start&&y<bay.d)gaps.push({start,end:y,slots:[]});
+  }
+  for(const column of columns){
+    const depth=column[0].d;
+    const room=g=>g.end-g.start-g.slots.reduce((n,c)=>n+c[0].d,0);
+    const gap=gaps.filter(g=>room(g)>=depth+g.slots.length+2)
+      .sort((a,b)=>room(b)/(b.slots.length+1)-room(a)/(a.slots.length+1))[0];
+    if(!gap)return;
+    gap.slots.push(column);
+  }
+  for(const gap of gaps){
+    const free=gap.end-gap.start-gap.slots.reduce((n,c)=>n+c[0].d,0);
+    let cursor=gap.start;
+    gap.slots.forEach((column,i)=>{
+      const y=cursor+Math.floor(free*(i+1)/(gap.slots.length+1));
+      for(const box of column)box.y=y;
+      cursor+=column[0].d;
+    });
+  }
+  const moved=columns.flat();
+  plan.boxes=plan.boxes.filter(b=>b.bay!==1||fixed.has(b.name)).concat(moved);
   bay.cells.fill(null);
   for(const pad of bay.margin)pad.clear();
-  for(const box of boxes)markCells(bay,box,plan.gap);
+  for(const box of [...rest,...moved])markCells(bay,box,plan.gap);
   plan.buffer=bufferSize(plan.bays);
 }
-
 const planCache=new WeakMap();
 export function planHold(session,stops,first="") {
   const cached=planCache.get(session);
