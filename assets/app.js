@@ -1,15 +1,15 @@
-import {deck,updateDeck} from "./mfd.js?v=81";
-import {assess} from "./assessment.js?v=81";
-import {samples} from "./samples.js?v=81";
+import {deck,updateDeck} from "./mfd.js?v=82";
+import {assess} from "./assessment.js?v=82";
+import {samples} from "./samples.js?v=82";
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink,captureState,captureNow} from "./link.js?v=81";
+import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=82";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=81";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=81";
-import {visit,activeVisit,loadContract} from "./stop.js?v=81";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=81";
+import {readBackup} from "./backup.js?v=82";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=82";
+import {visit,activeVisit,loadContract} from "./stop.js?v=82";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=82";
 import {homeHero} from "./home.js?v=51";
-import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=81";
+import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=82";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -120,7 +120,7 @@ async function boot() {
     render();
     registerServiceWorker();
     initLink({onImage:receiveImage,onCapture:updateTelemetry,onTelemetry:frame=>{
-      telemetry=frame;
+      telemetry=frame?{...frame,location:resolveLocation(frame,state.catalogs.locations)}:null;
       if(frame?.ship)lastShip={name:frame.ship,time:Date.now()};
       if(!frame)lastShip=null;
       updateTelemetry()
@@ -303,7 +303,7 @@ function render() {
         <button data-export>Download backup</button>
         <button data-import>Import runs</button><input type="file" accept=".json" hidden id="backup-file">
         <small>Import adds copies of your runs. Existing runs are kept.</small>
-        <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.0/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener">Download Windows Link ↗</a>
+        <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.1/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener">Download Windows Link ↗</a>
         <button data-close>Close</button>
       </dialog>
       <dialog id="catalog-dialog">
@@ -935,7 +935,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.3.0",
+    appVersion: "hauldeck-2.3.1",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1970,12 +1970,13 @@ function signals(){
   const deadline=Number(t?.deadline);
   const session=getCurrentSession();
   return [captureState.connected?(captureState.local?"Local helper":"LAN helper"):"Link disconnected",label,
-    t?.location?"Live · "+t.location:"Location · Waiting for player",
+    t?.location?"Live · "+t.location:"Location · SC has not reported a location yet",
     t?.title?[t.title,t.objective,t.done+"/"+t.total,deadline?"Expires in "+Math.max(0,Math.ceil((deadline-Date.now())/60000))+" min":""].filter(Boolean).join(" · "):"Tracked contract · No data",
     quantum(t,session?routeFor(session)[0]:null)||"Quantum · Available when targeting or in transit"];
 }
 function updateTelemetry(){
   updateDeck();
+  queueMicrotask(refreshSignals);
   const bar=app.querySelector("#telemetry");
   if(!bar)return;
   bar.replaceChildren();
@@ -2003,13 +2004,28 @@ function updateTelemetry(){
     const norm=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,"");
     const model=Object.keys(ships).sort((a,b)=>b.length-a.length).find(name=>norm(ship).endsWith(norm(name.split(" ").slice(1).join(" "))));
     if(model && s.ship!==model && !aboard(s))add("Use "+model,()=>changeSetting("ship",model));
-    const match=[...(Array.isArray(telemetry.locations)?telemetry.locations:[location])].reverse().map(v=>state.catalogs.locations.find(place=>[place.name,...place.aliases].some(n=>norm(n)===norm(v)))).find(Boolean);
+    const match=state.catalogs.locations.find(place=>place.name===location);
     if(match && match.name!==s.routeLocation)add("Arrive at "+match.name,()=>goToActions(match.name));
     if(title)add("Draft tracked contract",()=>{
       state.screen={name:"contract",sessionId:s.id,preset:{contractName:title,issuer,notes:objective,pickupLocation:match?.name||s.startLocation}};
       render();
     });
   }
+}
+
+function refreshSignals(){
+  const target=document.querySelector("#link-panel [data-signals]");
+  if(!target)return;
+  target.hidden=!telemetry;
+  if(!telemetry||!target.closest("dialog").open)return;
+  const rows=signals().map(text=>{const el=document.createElement("div");el.textContent=text;return el});
+  for(const source of app.querySelectorAll("#telemetry button")){
+    const el=document.createElement("button");
+    el.textContent=source.textContent;
+    el.onclick=()=>{target.closest("dialog").close();source.click()};
+    rows.push(el);
+  }
+  target.replaceChildren(...rows);
 }
 
 function bindTools(){

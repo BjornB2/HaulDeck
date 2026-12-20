@@ -149,7 +149,7 @@ func main() {
 	for i, l := range listeners {
 		go servers[i].Serve(l)
 	}
-	fmt.Println("  Link 2.3.0 · Capture only the active SC window, including overlays.")
+	fmt.Println("  Link 2.3.1 · Capture only the active SC window, including overlays.")
 	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
 	fmt.Println("  Start captures with Capture now on the paired display. Close this window to stop.")
 	passwords := make(chan string)

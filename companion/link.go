@@ -23,6 +23,7 @@ var notices []byte
 var listening atomic.Bool
 
 var latest atomic.Value
+var telemetryReason atomic.Value
 
 // Decode only the public fields needed by HaulDeck. For repeated locations
 // the last element is the most specific entry in the star map hierarchy.
@@ -163,9 +164,11 @@ func watchGame(parent context.Context, pid func() uint32, passwords <-chan strin
 				done = nil
 			}
 			latest.Store("")
+			telemetryReason.Store("password")
 			retry = time.Time{}
 		}
 		if id != 0 && pass != "" && done == nil && time.Now().After(retry) {
+			telemetryReason.Store("connecting")
 			ctx, cancel := context.WithCancel(parent)
 			stop = cancel
 			done = make(chan error, 1)
@@ -186,12 +189,14 @@ func watchGame(parent context.Context, pid func() uint32, passwords <-chan strin
 				done = nil
 			}
 			retry = time.Time{}
-			fmt.Println("  Telemetry enabled. Enter a replacement passphrase here if needed.")
+			fmt.Println("  Passphrase received. Waiting for SC telemetry.")
 		case err := <-done:
 			stop()
 			done = nil
 			retry = time.Now().Add(5 * time.Second)
+			telemetryReason.Store("retry")
 			if status.Code(err) == codes.Unauthenticated || status.Code(err) == codes.PermissionDenied {
+				telemetryReason.Store("rejected")
 				fmt.Println("  SC rejected the passphrase. Enter it again. Screenshots remain available.")
 				pass = ""
 			}

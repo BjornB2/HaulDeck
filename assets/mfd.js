@@ -1,8 +1,8 @@
-import {draw,entryRotation,shipControls} from "./map.js?v=81";
-import {cargo,aboard,planHold} from "./hold.js?v=81";
-import {activeVisit,localPlan} from "./stop.js?v=81";
-import {captureNow,captureState,openLink} from "./link.js?v=81";
-import {assess} from "./assessment.js?v=81";
+import {draw,entryRotation,shipControls} from "./map.js?v=82";
+import {cargo,aboard,planHold} from "./hold.js?v=82";
+import {activeVisit,localPlan} from "./stop.js?v=82";
+import {captureNow,captureState,openLink} from "./link.js?v=82";
+import {assess} from "./assessment.js?v=82";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -81,7 +81,7 @@ export function deck(api){
   const link=()=>{q("dialog")?.close();openLink()};
   function tools(){
     const win=popup("Flight tools",'<div class="opts">'+[
-      btn("Classic view",old),...(classic.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link / delay",link),
+      btn("Classic view",old),...(classic.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link",link),
       btn("Backup & import",()=>{win.close();app.querySelector("#hd-menu").showModal()}),
       ...(s?[btn("Ship settings",settings),btn("Contracts",contracts),btn("Change start",start)]:[]),
       ...(s&&!scan&&!loading?[btn("Crew",()=>{win.close();click("[data-crew]")}),btn("Optimize",b=>api.optimize(s,b))]:[]),
@@ -206,20 +206,15 @@ export function deck(api){
   const repaint=()=>q(".visual").innerHTML=visual();
   if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",old);
   const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.beam;
-  root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",liveInfo,"mint","data-live")}${btn("Tools",tools)}</header>
+  root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",link,"mint","data-live")}${btn("Tools",tools)}</header>
   <div class="strip"><div><small>Location</small><strong data-loc>${esc(location||s?.startLocation||"—")}</strong></div><div><small>Operation</small><strong class="amber" data-status>${esc(status)}</strong></div><div><small>On board · SCU</small><strong>${s?aboard(s)+" / "+(s.shipCapacityScu||"—"):"—"}</strong></div><div class="wide"><small>${esc(first?.statusLabel||"Next stop")}</small><strong data-next>${esc(first?.name||"—")}</strong></div></div>
   <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${visual()}</div><div class="legend">${legend}</div></div>
   <div class="pane"><div class="bar">02 / ${title}</div><div class="readout">${body}</div><div></div></div></div><footer>${foot}</footer><dialog class="hd-pop"></dialog>`;
-  function liveInfo(){
-    const t=telemetry();
-    const rows=api.signals();
-    popup("HaulDeck Link",rows.map(r=>'<div class="lineinfo">'+esc(r)+'</div>').join("")+'<div class="opts">'+btn("Link / delay",link)+(s&&!scan&&!loading?Array.from(classic.querySelectorAll("#telemetry button")).map(b=>btn(esc(b.textContent),()=>{q("dialog").close();b.click()})).join(""):"")+"</div>");
-  }
   refreshLive=()=>{
     if(!root.isConnected)return;
     const t=telemetry();
-    q("[data-live]").textContent=t?t.ship?"● Live · Ship":"● Live · Actor":captureState.connected?"● Link":"Link";
-    q("[data-loc]").textContent=t?.location?"● "+t.location:location||s?.startLocation||"—";
+    q("[data-live]").textContent=t?t.ship?"● Link · Ship":"● Link · Actor":captureState.connected?"● Link · No data":"Link";
+    q("[data-loc]").textContent=t?.location?"● "+t.location:t?"Awaiting location":location||s?.startLocation||"—";
     const next=q("[data-next]");
     if(next)next.textContent=t?.destination?api.quantum(t,first):first?.name||"—";
     const delay=q("[data-delay-label]");

@@ -144,3 +144,17 @@ func TestSparseFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestOnFootStation(t *testing.T) {
+	var hierarchy []byte
+	for _, name := range []string{"Stanton", "microTech", "Port Tressler", "Habs"} {
+		hierarchy = append(hierarchy, wrap([]byte(name), 1, 2)...)
+	}
+	var data struct {
+		Locations []string
+		Ship      string
+	}
+	if err := json.Unmarshal([]byte(telemetry(wrap(hierarchy, 6, 2, 6))), &data); err != nil || len(data.Locations) != 4 || data.Locations[2] != "Port Tressler" || data.Ship != "" {
+		t.Fatalf("%v %v", data, err)
+	}
+}

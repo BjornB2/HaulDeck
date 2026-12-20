@@ -17,6 +17,18 @@ export function captureNow(){
   if(sendCapture)return sendCapture();
   if(!captureState.connected)openLink();
 }
+export function resolveLocation(frame,places){
+  const names=[...(Array.isArray(frame.locations)?frame.locations:[]),frame.location]
+    .filter(n=>typeof n==="string"&&n.trim()).map(n=>n.trim()).reverse();
+  const norm=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
+  for(const name of names){
+    const key=norm(name);
+    if(!key)continue;
+    const match=places.find(p=>[p.name,...(p.aliases||[])].some(n=>norm(n)===key));
+    if(match)return match.name;
+  }
+  return names[0]||"";
+}
 export function openLink() {
   if (dialog && !dialog.open) dialog.showModal();
 }
@@ -44,10 +56,13 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <div><p class="eyebrow">Game PC / Local network</p><h2 id="link-heading">HaulDeck Link</h2></div>
       <button class="secondary compact-button" data-close>Close</button>
     </div>
+    <p><a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.1/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Download Link 2.3.1 for Windows</a> · Run on the game PC.</p>
+    <p data-message role="status">No device connected</p>
+    <div data-signals hidden></div>
     <label>Capture delay<select data-delay><option value="0">Immediate</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
+    <p>Playing on this PC? Choose a delay so you can switch from HaulDeck to Star Citizen after pressing Capture now. On a second device, choose Immediate.</p>
     <div data-pair><button data-local>Find helper on this PC</button>
-      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.0/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.3.0 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
-      <form data-connect>
+        <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
         <div data-popup-note hidden>Connect opens a temporary window on your game PC’s LAN address. Allow pop-ups for HaulDeck.</div>
@@ -66,7 +81,6 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <label>02 · Paste this code into Link, then choose Start sharing<textarea rows="2" data-answer readonly spellcheck="false"></textarea></label>
       <button class="primary" data-copy>Copy answer</button>
     </div>
-    <p data-message role="status">No device connected</p>
     <p data-help hidden>Keep Star Citizen in the foreground on the game PC. Close this panel and select Capture now in your run or contract scanner. Closing the tab ends sharing.</p>
     <button class="danger-button" data-stop hidden>Disconnect</button>`;
   document.body.append(dialog);
@@ -79,6 +93,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     onCapture();
   }
   refresh=report;
+  dialog.addEventListener("toggle",()=>{if(dialog.open)onCapture()});
   const setDelay=local=>{
     captureState.local=local;
     let delay=local?3:0;
@@ -193,7 +208,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         }else{
           release();
           captureState.connected=true;
-          report("Use Link 2.3.0 and six-digit pairing to capture from this device.");
+          report("Use Link 2.3.1 and six-digit pairing to capture from this device.");
           el("help").hidden=true;
           show("Connected · Manual pairing");
         }
@@ -206,7 +221,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           report("Capturing Star Citizen…",true);
           captureTimeout=setTimeout(()=>{
             resetCapture();
-            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.3.0 on the game PC and reconnect.");
+            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.3.1 on the game PC and reconnect.");
           },20000);
         };
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
@@ -239,11 +254,18 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
               }
               if(frame.type==="game"){
                 onTelemetry(null);
-                return show(frame.running?"Connected · Star Citizen detected":"Connected · Waiting for Star Citizen");
+                const reason={
+                  password:"Enable Game Telemetry in SC and enter its passphrase in the Link console on your game PC.",
+                  rejected:"SC rejected the passphrase. Enter it again in the Link console.",
+                  retry:"Telemetry unavailable. Check Game Telemetry in SC. Link is retrying.",
+                  connecting:"Connecting to SC telemetry…"
+                };
+                return show(frame.running?"Connected · "+(reason[frame.reason]||"Star Citizen detected. Waiting for telemetry. Check the passphrase in Link."):"Connected · Waiting for Star Citizen");
               }
               if(frame.type==="telemetry") {
                 if(!["ship","location","title","issuer","objective"].every(key=>typeof frame[key]==="string") ||
                    ![frame.done,frame.total].every(Number.isSafeInteger)) throw Error();
+                show("Connected · Live telemetry");
                 onTelemetry(frame);
               } else if(frame.type==="image" && Number.isSafeInteger(frame.size) && frame.size>0 && frame.size<=16*1024*1024) {
                 left=frame.size;

@@ -271,7 +271,8 @@ func stream(ctx context.Context, dc *webrtc.DataChannel, id uint64) {
 		if !running.Load() {
 			current = `{"type":"game","remoteCapture":true,"running":false}`
 		} else if current == "" {
-			current = `{"type":"game","remoteCapture":true,"running":true}`
+			reason, _ := telemetryReason.Load().(string)
+			current = fmt.Sprintf(`{"type":"game","remoteCapture":true,"running":true,"reason":%q}`, reason)
 		}
 		if current != previous {
 			if dc.SendText(current) != nil {
