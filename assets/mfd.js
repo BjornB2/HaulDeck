@@ -207,6 +207,7 @@ export function deck(api){
   const link=()=>{q("dialog")?.close();openLink()};
   function tools(){
     const win=popup("Flight tools",'<div class="opts">'+[
+      ...(!s&&(state.showArchived||state.data.sessions.some(r=>r.status!=="active"))?[btn(state.showArchived?"Hide archived runs":"Show archived runs",()=>{win.close();state.showArchived=!state.showArchived;page=0;api.paint()})]:[]),
       btn("Refresh app",api.refreshAppCache),...(bindings.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link",link),
       btn("Backup & import",()=>{win.close();app.querySelector("#hd-menu").showModal()}),
       ...(s?[btn("Ship settings",settings),btn("Contracts",contracts),btn("Change start",start)]:[]),
@@ -261,10 +262,10 @@ export function deck(api){
   }
   const narrow=innerHeight<530||innerWidth<600;
   if(!s){
-    left="HaulDeck";title="Active runs";status="Ready";
-    body=list(sessions.map(r=>row((r.status==="active"?"":"Archived · ")+r.name,r.ship||"Manual zones",r.contracts.length+" contracts",()=>api.navigate("dashboard",r.id))),narrow?2:4)||"<h2>Start your first run</h2>";
+    left="HaulDeck";title=state.showArchived?"Active & archived runs":"Active runs";status="Ready";
+    body=list(sessions.map(r=>'<div class="run-row">'+row((r.status==="active"?"":"Archived · ")+r.name,r.ship||"Manual zones",r.contracts.length+" contracts",()=>api.navigate("dashboard",r.id))+btn("Delete",()=>api.deleteSession(r.id),"delete-run",'aria-label="Delete '+esc(r.name)+'"')+'</div>'),narrow?2:4)||"<h2>Start your first run</h2>";
     legend=btn("Explore Ironclad",()=>click("[data-demo]"));
-    foot=btn(state.showArchived?"Active only":"All runs",()=>{state.showArchived=!state.showArchived;page=0;api.paint()})+btn("Earnings",()=>popup("Earnings",api.earnings(state.data.sessions)||"No deliveries yet"))+btn("Tools",tools)+btn("New run +",()=>click('[data-action="new-session"]'),"hot");
+    foot=btn("Earnings",()=>popup("Earnings",api.earnings(state.data.sessions)||"No deliveries yet"))+btn("Tools",tools)+btn("New run +",()=>click('[data-action="new-session"]'),"hot");
   }else if(scan){
     status="Scanner";title="Contract scanner";left="Grid preview";
     const draft=api.draft(),valid=!api.validate(draft).length;

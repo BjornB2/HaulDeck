@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=108";
+import {deck,updateDeck} from "./mfd.js?v=109";
 import {assess} from "./assessment.js?v=106";
 import {samples} from "./samples.js?v=106";
 import {exampleContracts} from "./example.js?v=57";
@@ -634,7 +634,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.25",
+    appVersion: "hauldeck-2.4.26",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -698,7 +698,8 @@ async function saveSession(session) {
 }
 
 async function deleteSession(sessionId) {
-  if (!confirm("Delete this hauling session? This cannot be undone.")) return;
+  const target = state.data.sessions.find(run => run.id === sessionId);
+  if (!target || !confirm("Delete “" + target.name + "” and all its contracts? This cannot be undone.")) return;
   await persist({ ...state.data, sessions: state.data.sessions.filter((session) => session.id !== sessionId) });
   state.screen = { name: "home" };
   render();

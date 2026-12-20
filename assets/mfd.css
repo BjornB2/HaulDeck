@@ -93,3 +93,6 @@ body.deck-open .app-shell{display:none!important}
 #deck .stop-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #deck .stop-name+span{flex:none}
 #deck .legend button:disabled{opacity:.35}
+
+#deck .run-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.55em}
+#deck .run-row .delete-run{color:#ffaaa0;border-color:#945451}
