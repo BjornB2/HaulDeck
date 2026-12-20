@@ -8,13 +8,13 @@ Live app: [https://bjornb2.github.io/HaulDeck/](https://bjornb2.github.io/HaulDe
 
 > Unofficial fan tool. HaulDeck is not affiliated with Cloud Imperium Games, Roberts Space Industries, or Star Citizen.
 
-## HaulDeck 2.3.1 for Star Citizen Alpha 5.0
+## HaulDeck 2.4.0 for Star Citizen Alpha 5.0
 
-[Windows helper 2.3.1](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.1/HaulDeck-Link-Windows-x64.exe) · [Link setup](companion/README.md) · [Ship sources and limitations](docs/ships.md)
+[Windows helper 2.4.0](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.4.0/HaulDeck-Link-Windows-x64.exe) · [Link setup](companion/README.md) · [Ship sources and limitations](docs/ships.md)
 
 Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to use automatic sections or keep Custom for manual zones. Inspect the 3D grid, rotate it, switch to a top view or filter by layer. Expand a stack to see the proposed box sizes and coordinates. The map covers cargo aboard and consecutive pickups before the next unload. Unload before loading at a mixed stop. The planner uses estimated crate sizes up to the selected maximum and recalculates as cargo changes.
 
-- **Balanced** targets one free cell between destinations. Comfort aims for two. Capacity allows adjacent stacks. The ship tractor setting gives lower priority to the left Ironclad grids.
+- **Balanced** targets two free cells between destinations. Comfort prioritizes that gap over tractor reach. Capacity allows adjacent stacks. The ship tractor setting gives lower priority to the left Ironclad grids.
 - **Optimize** runs a wider route search in a worker. Make next prioritizes a stop once its prerequisites are satisfied. Use Start flight timer before departure and Open stop upon arrival to record leg times. Fastest estimate uses recorded medians with approximate fallback durations.
 - **Tools** exports a JSON backup or imports copies of runs. Each browser and desktop profile keeps separate data.
 - **Crew** shares a manifest with one peer on a trusted network. Open Crew in a run on both devices, exchange the private invite and answer, then approve proposed updates on the host. Leaving the run disconnects the session.

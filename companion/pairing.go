@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -43,12 +44,20 @@ func remoteRequest(id uint64, command string) (captureRequest, bool) {
 }
 
 type pairing struct {
-	busy      atomic.Bool
-	pin       string
-	failures  int
-	addresses []string
+	busy        atomic.Bool
+	pin         string
+	failures    int
+	addresses   []string
+	resumeToken string
+	resumeIP    string
+	expires     time.Time
 }
 
+// Only accessed by the peer holding busy. A reload has one minute to
+// present the previous tab's random key from the same LAN address.
+func (p *pairing) canResume(ip net.IP, token string) bool {
+	return len(token) == 64 && time.Now().Before(p.expires) && ip.String() == p.resumeIP && subtle.ConstantTimeCompare([]byte(token), []byte(p.resumeToken)) == 1
+}
 func (p *pairing) renew() {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
@@ -198,7 +207,7 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 				}
 				return
 			}
-			if !msg.IsString || len(msg.Data) != 6 {
+			if !msg.IsString || (len(msg.Data) != 6 && len(msg.Data) != 64) {
 				cancel()
 				return
 			}
@@ -239,7 +248,9 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 			if err != nil || pair == nil || !remote.Equal(net.ParseIP(pair.Remote.Address)) {
 				return
 			}
-			if !(local.IsLoopback() && local.Equal(remote) && code == "local!") && subtle.ConstantTimeCompare([]byte(code), []byte(p.pin)) != 1 {
+			wantsResume := dc.Protocol() == "hauldeck-resume-v1" && !local.IsLoopback()
+			resumed := p.canResume(remote, code)
+			if !resumed && !(local.IsLoopback() && local.Equal(remote) && code == "local!") && subtle.ConstantTimeCompare([]byte(code), []byte(p.pin)) != 1 {
 				p.failures++
 				dc.SendText(`{"type":"denied"}`)
 				time.Sleep(time.Second)
@@ -253,7 +264,16 @@ func (p *pairing) connect(local, remote net.IP, offer webrtc.SessionDescription)
 			id := sessionNumber.Add(1)
 			authenticated.Store(id)
 			listening.Store(true)
+			p.resumeToken = ""
+			if wantsResume || resumed {
+				var nonce [32]byte
+				rand.Read(nonce[:])
+				p.resumeToken = hex.EncodeToString(nonce[:])
+				p.resumeIP = remote.String()
+				dc.SendText(`{"type":"resume","token":"` + p.resumeToken + `"}`)
+			}
 			stream(ctx, dc, id)
+			p.expires = time.Now().Add(time.Minute)
 			listening.Store(false)
 			fmt.Println("  Disconnected.")
 			p.renew()

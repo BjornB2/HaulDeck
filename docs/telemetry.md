@@ -1,4 +1,4 @@
-# HaulDeck Link 2.3
+# HaulDeck Link 2.4
 
 The Windows companion optionally reads the [local RSI stream](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/). Enter the passphrase in the helper. HaulDeck does not issue game commands. On the game PC the desktop app and hosted site try 127.0.0.1 automatically. Other devices use the private LAN address and six-digit code. Allow local network access when prompted. Use Link to retry or adjust the capture delay.
 

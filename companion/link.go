@@ -128,10 +128,18 @@ func monitor(parent context.Context, pass string) error {
 	stream.CloseSend()
 	defer latest.Store("")
 	var cache tracker
+	first := true
 	for {
 		msg := new(emptypb.Empty)
 		if err := stream.RecvMsg(msg); err != nil {
 			return err
+		}
+		if first {
+			first = false
+			fmt.Println("\n  SC telemetry connected.")
+			if path, err := configPath(); err != nil || loadPass(path) != pass && storePass(path, pass) != nil {
+				fmt.Println("  Could not save passphrase. It will only be used this session.")
+			}
 		}
 		latest.Store(cache.read(msg.ProtoReflect().GetUnknown()))
 	}
@@ -189,7 +197,17 @@ func watchGame(parent context.Context, pid func() uint32, passwords <-chan strin
 				done = nil
 			}
 			retry = time.Time{}
-			fmt.Println("  Passphrase received. Waiting for SC telemetry.")
+			if pass == "" {
+				telemetryReason.Store("password")
+				latest.Store("")
+				if path, err := configPath(); err != nil || storePass(path, "") != nil {
+					fmt.Println("  Could not remove local file.")
+				} else {
+					fmt.Println("  Saved passphrase removed.")
+				}
+			} else {
+				fmt.Println("  Passphrase received. Waiting for SC telemetry.")
+			}
 		case err := <-done:
 			stop()
 			done = nil

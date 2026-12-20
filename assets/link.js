@@ -56,9 +56,15 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <div><p class="eyebrow">Game PC / Local network</p><h2 id="link-heading">HaulDeck Link</h2></div>
       <button class="secondary compact-button" data-close>Close</button>
     </div>
-    <p><a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.1/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Download Link 2.3.1 for Windows</a> · Run on the game PC.</p>
+    <p><a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.4.0/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Download Link 2.4.0 for Windows</a> · Run on the game PC.</p>
     <p data-message role="status">No device connected</p>
     <div data-signals hidden></div>
+    <details data-guide><summary>Set up live location &amp; telemetry</summary>
+      <ol><li>In Star Citizen, open Options → Comms → Game Telemetry. Enable telemetry and set a unique passphrase.</li>
+      <li>Click the Link console on your game PC. Type the same passphrase at the prompt and press Enter. Each character appears as *.</li>
+      <li>Wait for “SC telemetry connected”. Link 2.4 saves it in plain text in %APPDATA%\\HaulDeck\\link.json. Type a new passphrase to change it, or enter /forget to clear it.</li></ol>
+      <p>Screenshots work without telemetry. Never use your account password.</p>
+    </details>
     <label>Capture delay<select data-delay><option value="0">Immediate</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
     <p>Playing on this PC? Choose a delay so you can switch from HaulDeck to Star Citizen after pressing Capture now. On a second device, choose Immediate.</p>
     <div data-pair><button data-local>Find helper on this PC</button>
@@ -87,6 +93,18 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   const el = key => dialog.querySelector("[data-"+key+"]");
   const show = message => {el("message").textContent=message};
   let active,timeout,bridge,captureTimeout;
+  let resume=null;
+  try{
+    const entry=JSON.parse(sessionStorage.getItem("hd-resume"));
+    if(entry&&/^[a-f0-9]{64}$/.test(entry.token)&&typeof entry.ip==="string")resume=entry;
+  }catch{}
+  function remember(value){
+    resume=value;
+    try{
+      if(value)sessionStorage.setItem("hd-resume",JSON.stringify(value));
+      else sessionStorage.removeItem("hd-resume");
+    }catch{}
+  }
   function report(message="",pending=false){
     captureState.pending=pending;
     captureState.message=message;
@@ -137,7 +155,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     show(message);
     if(peer) onTelemetry(null);
   }
-  el("stop").onclick=()=>end("Disconnected. Check Link for a fresh code.");
+  el("stop").onclick=()=>{remember(null);end("Disconnected. Check Link for a fresh code.")};
   el("close").onclick=()=>dialog.close();
   el("copy").onclick=async()=>{
     try {
@@ -153,14 +171,17 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   const preferWindow=location.protocol==="https:" && !/Chrom(e|ium)\//.test(navigator.userAgent);
   el("popup-note").hidden=!preferWindow;
   el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow||!el("blocked").hidden)};
-  el("window").onclick=()=>{if(el("connect").reportValidity())connect(true,true)};
-  async function connect(lan,useWindow=false,local=false){
+  el("window").onclick=()=>{
+    if(resume&&el("ip").value===resume.ip&&!el("pin").value)connect(true,true,false,resume.token);
+    else if(el("connect").reportValidity())connect(true,true);
+  };
+  async function connect(lan,useWindow=false,local=false,token=""){
     if(active) return;
     el("blocked").hidden=true;
     el("popup-note").hidden=!preferWindow;
     el("join").textContent="Connect";
     let peer;
-    const pin=local?"local!":el("pin").value;
+    const pin=local?"local!":token||el("pin").value;
     try {
       const ip=local?"127.0.0.1":el("ip").value.trim();
       const octets=ip.split(".");
@@ -189,7 +210,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           el("window").hidden=true;
           el("join").textContent="Try opening the Link window again";
           el("blocked").scrollIntoView({block:"nearest"});
-          el("pin").value=pin;
+          el("pin").value=token?"":pin;
           return;
         }
         bridge={popup,receive:null};
@@ -208,7 +229,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         }else{
           release();
           captureState.connected=true;
-          report("Use Link 2.3.1 and six-digit pairing to capture from this device.");
+          report("Use Link 2.4.0 and six-digit pairing to capture from this device.");
           el("help").hidden=true;
           show("Connected · Manual pairing");
         }
@@ -221,7 +242,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           report("Capturing Star Citizen…",true);
           captureTimeout=setTimeout(()=>{
             resetCapture();
-            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.3.1 on the game PC and reconnect.");
+            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.4.0 on the game PC and reconnect.");
           },20000);
         };
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
@@ -231,12 +252,20 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
             if(typeof data==="string") {
               if(data.length>65536 || left) throw Error();
               const frame=JSON.parse(data);
-              if(frame.type==="denied")return end("Incorrect code. Check the six digits on your game PC.");
+              if(frame.type==="denied"){
+                remember(null);
+                return end(token?"Session expired. Enter the new six-digit code.":"Incorrect code. Check the six digits on your game PC.");
+              }
+              if(lan&&!local&&frame.type==="resume"&&/^[a-f0-9]{64}$/.test(frame.token)){
+                remember({ip,token:frame.token});
+                return;
+              }
               if(lan && (frame.type==="game"||frame.type==="telemetry")){
                 // A verified LAN channel can accept the command even when
                 // a status message omits the optional capability flag.
                 advertised ||= frame.remoteCapture===true;
                 if(!captureState.connected){
+                  if(local)remember(null);
                   setDelay(local);sendCapture=request;
                   captureState.connected=true;
                   report();
@@ -285,7 +314,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         };
       };
       if(lan){
-        const channel=peer.createDataChannel("hauldeck");
+        const channel=peer.createDataChannel("hauldeck",{protocol:"hauldeck-resume-v1"});
         bindChannel(channel);
         const description=await peer.createOffer();
         await peer.setLocalDescription(description);
@@ -308,10 +337,16 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           return;
         }
         const desktop=location.protocol==="hauldeck:";
-        const response=await fetch(desktop?(local?"/local-link":"/link/"+ip):address+"/offer",{
+        let response;
+        for(let attempt=0;attempt<7;attempt++){
+          if(peer!==active)return;
+          response=await fetch(desktop?(local?"/local-link":"/link/"+ip):address+"/offer",{
           method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:description.type,sdp:description.sdp}),
           credentials:"omit",redirect:"error",signal:AbortSignal.timeout(15000)
         });
+          if(response.status!==409||(!local&&!token))break;
+          await new Promise(resolve=>setTimeout(resolve,500));
+        }
         if(peer!==active)return;
         if(!response.ok)return end(response.status===409?"Link is busy. Disconnect the other display or try again shortly.":"Check the address and game PC.");
         await apply(await response.json());
@@ -334,11 +369,11 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     } catch {
       if(peer&&peer!==active)return;
       if(useWindow)return end("Could not start local pairing. Check your browser’s pop-up and WebRTC settings.");
-      if(local)return end("No local Link 2.3 detected. Start the helper or pair via LAN.");
+      if(local)return end("No local Link detected. Start the helper or pair via LAN.");
       if(lan){
         el("window").hidden=location.protocol==="hauldeck:";
         end("Could not reach Link. Check the LAN address and firewall."+(el("window").hidden?"":" Allow local network access or try the local window."));
-        if(!el("window").hidden)el("pin").value=pin;
+        if(!el("window").hidden)el("pin").value=token?"":pin;
         return;
       }
       end("Could not pair. Paste a complete sender link and use a WebRTC-capable browser.");
@@ -355,5 +390,9 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   window.addEventListener("hashchange",receiveFragment);
   receiveFragment();
   el("local").onclick=()=>connect(true,false,true);
-  if(!dialog.open && (location.protocol==="hauldeck:"||location.origin==="https://bjornb2.github.io"))connect(true,false,true);
+  window.addEventListener("pagehide",e=>{if(!e.persisted)active?.close()});
+  if(!dialog.open&&resume){
+    el("ip").value=resume.ip;
+    connect(true,false,false,resume.token);
+  }else if(!dialog.open && (location.protocol==="hauldeck:"||location.origin==="https://bjornb2.github.io"))connect(true,false,true);
 }

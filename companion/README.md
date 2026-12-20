@@ -1,12 +1,12 @@
 # HaulDeck Link for Windows x64
 
-Download [HaulDeck Link 2.3.1](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.1/HaulDeck-Link-Windows-x64.exe). This standalone console program is unsigned. No administrator access is required.
+Download [HaulDeck Link 2.4.0](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.4.0/HaulDeck-Link-Windows-x64.exe). This standalone console program is unsigned. No administrator access is required.
 
 1. Start Link on the Windows game PC, before or after Star Citizen. Keep the console open. It displays the six-digit pairing code and each private IPv4 address with its adapter name.
-2. Open [HaulDeck](https://bjornb2.github.io/HaulDeck/) in your browser. On the game PC it checks localhost automatically. Use **Link** to retry or change the delay. On a second device, enter the game PC address for the shared Ethernet or Wi-Fi network and the six digits. Only pair your own display. It can request captures of the active game. Only the address is remembered. Allow local network access if prompted. If the browser blocks direct access, choose **Connect via local window**.
+2. Open [HaulDeck](https://bjornb2.github.io/HaulDeck/) in your browser. On the game PC it checks localhost automatically. Use **Link** to retry or change the delay. On a second device, enter the game PC address for the shared Ethernet or Wi-Fi network and the six digits. Only pair your own display. It can request captures of the active game. The browser remembers the address and keeps a temporary reconnect key in the tab. Allow local network access if prompted. If the browser blocks direct access, choose **Connect via local window**.
 3. Link checks for StarCitizen.exe every two seconds. It keeps the display connected through game restarts. Close the Link dialog and open a run or contract. Click **Capture now** beside **Add contract** or in the contract scanner. Only the active game window can be captured. Overlays can appear. Use borderless mode if a capture appears black. Images over 16 MiB are dropped.
-4. For optional live data, enable **Game Telemetry** in Comms, leave action triggers disabled and type the SC passphrase in the helper console only. Press Enter. Input stays hidden. This separate credential is held in memory while Link runs. Enter a replacement if SC rejects it. See the [RSI guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/).
-5. Disconnect from the display to get a new code. Close the console to stop the helper. Restart Link if your PC changes networks.
+4. For optional live data, enable **Game Telemetry** in Comms, leave action triggers disabled and type the SC passphrase in the helper console only. Press Enter. Input is masked. After receiving telemetry, Link stores the passphrase in plain text in `%APPDATA%\HaulDeck\link.json`. Use a unique game-only passphrase. Enter a replacement or type `/forget` to remove it. See the [RSI guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/).
+5. Refresh the same tab to resume on the same LAN address within one minute of disconnection. Disconnect explicitly to discard the tab key and get a new code. Close the console to stop the helper. Restart Link if your PC changes networks.
 
 ## Checking a capture
 

@@ -65,3 +65,4 @@ body.deck-open .app-shell{display:none!important}
 #deck :is(button,.legend,.bar),#deck .readout .entry{padding:.4em}
 #deck .readout{gap:.15em}
 }
+#deck .visual [data-stack]{cursor:pointer;pointer-events:visiblePainted}

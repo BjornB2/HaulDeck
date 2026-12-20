@@ -158,3 +158,24 @@ func TestOnFootStation(t *testing.T) {
 		t.Fatalf("%v %v", data, err)
 	}
 }
+
+func TestSavedPassphrase(t *testing.T) {
+	path := t.TempDir() + "/HaulDeck/link.json"
+	for _, value := range []string{"example", "replaced", "", ""} {
+		if err := storePass(path, value); err != nil || loadPass(path) != value {
+			t.Fatalf("config round trip failed: %v", err)
+		}
+	}
+}
+func TestReconnectScope(t *testing.T) {
+	ip := net.ParseIP("192.168.1.10")
+	key := string(make([]byte, 64))
+	p := pairing{resumeToken: key, resumeIP: ip.String(), expires: time.Now().Add(time.Minute)}
+	if !p.canResume(ip, key) || p.canResume(net.ParseIP("192.168.1.11"), key) || p.canResume(ip, "invalid") {
+		t.Fatal("incorrect reconnect scope")
+	}
+	p.expires = time.Now().Add(-time.Second)
+	if p.canResume(ip, key) {
+		t.Fatal("expired key accepted")
+	}
+}

@@ -127,7 +127,7 @@ export const fixedCrates=s=>s.packing==="Largest first" ||
   (!s.packing && s.ship?.startsWith("Drake Ironclad"));
 
 // Predict the freight elevator inventory before considering any bay geometry.
-function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false) {
+function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false, limit=Infinity) {
   const [entry,grids]=ships[session.ship];
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
@@ -218,11 +218,13 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false)
       if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
       for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
         if(w>W||d>D||(shallow && d>2)) continue;
-        for(let t=0;t<=D-d;t++) for(let a=0;a<=(deep?W-w:H-h);a++) for(let b=0;b<=(deep?H-h:W-w);b++) {
+        const usable=Math.min(D,limit-offset(bay));
+        for(let t=0;t<=usable-d;t++) for(let a=0;a<=(deep?W-w:H-h);a++) for(let b=0;b<=(deep?H-h:W-w);b++) {
           const col=deep?a:b,z=deep?b:a;
           const right=deep && extended && index%2===1;
           const x=right?W-w-col:col;
-          const y=Boolean(session.reverse)!==deep?D-d-t:t;
+          const depth=deep?usable-d-t:t;
+          const y=session.reverse?D-d-depth:depth;
           if(fits(bay,x,y,z,w,d,item,phase)&&reachable(bay,x,y,z,w,d,h,item,phase)) return {bay:index,x,y,z,w,d,h,size};
         }
       }
@@ -263,14 +265,31 @@ export function planHold(session,stops,first="") {
   const cached=planCache.get(session);
   if(cached?.stops===stops&&cached.first===first)return cached.result;
   const items=wave(session,stops,first);
-  const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
+  const preferred=session.spacing==="Capacity"?0:2;
   function layout(gap) {
     const ramp=fixedCrates(session)&&["Front","Rear","Side"].includes(ships[session.ship][0]);
     let best=pack(session,items,gap,0,false,ramp);
-    if(ramp&&(best.missing||best.hard||best.blocked)){
-      const alt=pack(session,items,gap);
-      const penalty=p=>p.missing*1e6+Number(p.blocked)*1e5+p.hard;
-      if(penalty(alt)<penalty(best))best=alt;
+    if(ramp&&items.length){
+      // First reserve the shortest workable approach from the ramp. Pack from
+      // its far edge toward the exit, never translating confirmed placements.
+      const cost=p=>p.missing*1e6+Number(p.blocked)*1e5+p.hard;
+      const offset=b=>session.ship==="Drake Ironclad"&&!session.reverse&&[2,3].includes(b.index)?20:0;
+      const depth=p=>p.boxes.reduce((max,box)=>{
+        const bay=p.bays[box.bay];
+        return Math.max(max,offset(bay)+(session.reverse?bay.d-box.y:box.y+box.d));
+      },0);
+      const shallow=pack(session,items,gap);
+      const better=(a,b)=>cost(a)<cost(b)||cost(a)===cost(b)&&depth(a)<depth(b);
+      if(better(shallow,best))best=shallow;
+      let low=1,high=depth(best);
+      while(low<=high){
+        const mid=Math.floor((low+high)/2);
+        const trial=pack(session,items,gap,0,false,true,mid);
+        if(cost(trial)<=cost(best)){
+          if(better(trial,best)||cost(trial)===cost(best)&&depth(trial)===depth(best))best=trial;
+          high=mid-1;
+        }else low=mid+1;
+      }
     }
     const compare=other=>{
       if(other.missing>best.missing || other.hard>best.hard || (other.blocked&&!best.blocked))return;

@@ -17,7 +17,6 @@ import (
 	"github.com/kbinani/screenshot"
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
-	"golang.org/x/term"
 )
 
 // Use the same process snapshot for launch detection and for matching the
@@ -149,23 +148,13 @@ func main() {
 	for i, l := range listeners {
 		go servers[i].Serve(l)
 	}
-	fmt.Println("  Link 2.3.1 · Capture only the active SC window, including overlays.")
-	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
-	fmt.Println("  Start captures with Capture now on the paired display. Close this window to stop.")
+	fmt.Println("  Link 2.4.0 · Capture only the active SC window, including overlays.")
+	fmt.Println("  Screenshots work without telemetry. For location enable Game Telemetry in SC > Options > Comms.")
+	fmt.Println("  After connection, Link saves the passphrase as plain text in %APPDATA%\\HaulDeck\\link.json.")
+	fmt.Println("  Use a unique game passphrase. Type a replacement any time or /forget to remove it.")
 	passwords := make(chan string)
-	go func() {
-		for {
-			password, err := term.ReadPassword(int(os.Stdin.Fd()))
-			if err != nil {
-				return
-			}
-			if len(password) > 0 {
-				passwords <- string(password)
-				clear(password)
-			}
-		}
-	}()
 	go watchGame(context.Background(), gamePID, passwords, monitor, 2*time.Second)
+	go prompt(passwords)
 	var lastRequest time.Time
 	for req := range requests {
 		if !listening.Load() || req.session != sessionNumber.Load() {

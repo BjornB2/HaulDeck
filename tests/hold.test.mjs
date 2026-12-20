@@ -350,17 +350,17 @@ test("Physical order respects access lanes, opposite ramps and supports",()=>{
 });
 
 test("Ironclad warns when a selected contract obstructs deeper cargo",()=>{
-  const s=run("Drake Ironclad",[96,192]);
+  const s=run("Drake Ironclad",[288,288]);
   const [a,b]=s.contracts[0].items;
   s.contracts[0].items=[a];
   s.contracts.push({id:"rear",pickupLocation:"Hub",items:[b]});
-  const stops=[{name:"Hub",loadScu:288,loads:[a,b].map(i=>({id:i.id,amount:i.quantityScu}))},
-    {name:b.dropoffLocation,sequence:2,unloadScu:192,loads:[]},
-    {name:a.dropoffLocation,sequence:3,unloadScu:96,loads:[]}];
+  const stops=[{name:"Hub",loadScu:576,loads:[a,b].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:b.dropoffLocation,sequence:2,unloadScu:288,loads:[]},
+    {name:a.dropoffLocation,sequence:3,unloadScu:288,loads:[]}];
   const selected=activeVisit(s,stops,"Hub","rear");
   assert.equal(selected.contract.id,"rear");
   assert.equal(selected.queue[0].id,"contract");
-  assert.ok(selected.physical.risks.get(selected.contract).has("D · Stop 0"));
+  assert.ok(selected.physical.risks.get(selected.contract).has("B · Stop 0"));
   assert.equal(activeVisit(s,stops,"Hub").physical.risks.has(s.contracts[0]),false);
 });
 
@@ -413,4 +413,27 @@ test("offer preview replays the full run without changing saved cargo",()=>{
   assert.equal(preview.grid.boxes.reduce((n,b)=>n+b.size,0),295);
   checkGeometry(preview.grid);
   assert.equal(assess(s,route.slice(0,1)).incomplete,true);
+});
+
+test("small Ironclad stacks stay at the ramp with two free columns",()=>{
+  const p=plan(run("Drake Ironclad",[32,32]));
+  checkGeometry(p);
+  assert.equal(p.gap,2);
+  assert.ok(p.boxes.every(b=>b.bay===1&&b.y===0));
+  assert.deepEqual(p.boxes.map(b=>b.x).sort(),[0,4]);
+});
+test("Ironclad uses two independent lanes before blocking a contract",()=>{
+  const p=plan(run("Drake Ironclad",[96,192]));
+  assert.ok(p.boxes.every(b=>b.bay===1&&b.y+b.d<=16));
+  assert.equal(p.blocked,false);
+  assert.equal(p.missing,0);
+});
+
+test("111 SCU with an 8 SCU contract limit keeps the actual remainder",()=>{
+  const s=run("Drake Ironclad",[111]);
+  s.contracts[0].items[0].boxLimit=8;
+  const p=plan(s);
+  checkGeometry(p);
+  assert.deepEqual(p.boxes.map(b=>b.size),[...Array(13).fill(8),4,2,1]);
+  assert.ok(p.boxes.every(b=>b.bay===1));
 });

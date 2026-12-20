@@ -1,8 +1,8 @@
-import {draw,entryRotation,shipControls} from "./map.js?v=82";
-import {cargo,aboard,planHold} from "./hold.js?v=82";
-import {activeVisit,localPlan} from "./stop.js?v=82";
-import {captureNow,captureState,openLink} from "./link.js?v=82";
-import {assess} from "./assessment.js?v=82";
+import {draw,entryRotation,shipControls} from "./map.js?v=83";
+import {cargo,aboard,planHold} from "./hold.js?v=83";
+import {activeVisit,localPlan} from "./stop.js?v=83";
+import {captureNow,captureState,openLink} from "./link.js?v=83";
+import {assess} from "./assessment.js?v=83";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -24,7 +24,27 @@ export function deck(api){
   const btn=(title,fn,cls="",attrs="")=>`<button type="button" class="${cls}" data-do="${actions.push(fn)-1}" ${attrs}>${title}</button>`;
   root.onclick=e=>{
     const button=e.target.closest("[data-do]");
-    if(button)actions[button.dataset.do]?.(button);
+    if(button)return actions[button.dataset.do]?.(button);
+    const stack=e.target.closest(".visual [data-stack]");
+    if(stack&&plan){
+      const zone=model.zones.find(z=>z.sortOrder===Number(stack.dataset.stack));
+      if(!zone)return;
+      const boxes=plan.boxes.filter(b=>b.name===zone.destination);
+      const items=cargo(model);
+      const total=boxes.reduce((n,b)=>n+b.size,0);
+      const rows=[...new Set(boxes.map(b=>b.id))].map(id=>{
+        const item=items.find(i=>i.id===id);
+        const counts=new Map();
+        let sum=0;
+        for(const box of boxes)if(box.id===id){
+          counts.set(box.size,(counts.get(box.size)||0)+1);
+          sum+=box.size;
+        }
+        const sizes=[...counts].sort(([a],[b])=>b-a).map(([size,n])=>n+"×"+size).join(" + ");
+        return esc((item?.commodity||"Cargo")+" · "+sum+" SCU · max "+(item?.boxLimit||32)+" SCU")+"<small>"+sizes+" SCU</small>";
+      });
+      pages("Stack "+(zone.sortOrder+1)+" · "+zone.destination+" · "+total+" SCU · Estimate",rows);
+    }
   };
   function popup(title,body){
     const win=q("dialog");
@@ -200,7 +220,7 @@ export function deck(api){
     body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn("I'm here",()=>api.arrive(v.name))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))))),narrow?2:4)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
     body+=btn("Contracts · "+s.contracts.length,contracts);
-    foot=btn("Ship",settings)+btn("Scanner",scanner)+capture()+(first?btn("I'm here",arrived,"hot"):"");
+    foot=btn("Ship",settings)+btn("Add manually",scanner)+capture()+(first?btn("I'm here",arrived,"hot"):"");
   }
   const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;
   const repaint=()=>q(".visual").innerHTML=visual();
