@@ -125,3 +125,13 @@ test("partial loads show current and contracted quantities separately",()=>{
   assert.equal(loadAmountLabel({quantityScu:5},3),"3 now / 5 SCU total");
   assert.equal(loadAmountLabel({quantityScu:5},5),"5 SCU");
 });
+
+import {captureLabel} from "../assets/mfd.js";
+test("live link updates restore the Accepted rescan action",()=>{
+  assert.equal(captureLabel({},null),"Capture now");
+  for(const afterOffer of [true,false]){
+    const rescan={afterOffer};
+    assert.equal(captureLabel({pending:true},rescan),"Capturing…");
+    assert.equal(captureLabel({pending:false,message:"Connected"},rescan),"Rescan amounts");
+  }
+});

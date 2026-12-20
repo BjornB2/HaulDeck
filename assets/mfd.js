@@ -232,7 +232,7 @@ export function deck(api){
     win.querySelector("select").onchange=e=>api.start(s.id,e.target.value);
   }
   function contracts(){
-    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${btn("Manage",()=>popup(c.contractName||"Contract",btn("Edit",()=>api.navigate("contract",s.id,c.id))+btn("Duplicate",()=>api.duplicateContract(s.id,c.id))+btn("Delete",()=>api.deleteContract(s.id,c.id))))}</div>`):["No contracts yet"]);
+    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small><small>From ${esc([...new Set(c.items.map(i=>i.pickupLocation||c.pickupLocation))].join(", "))}</small></span>${["delivered","cancelled"].includes(c.status)||scan?"":btn("Rescan amounts",()=>api.startRescan(c.id),"mint")}${btn("Manage",()=>popup(c.contractName||"Contract",btn("Edit",()=>api.navigate("contract",s.id,c.id))+btn("Duplicate",()=>api.duplicateContract(s.id,c.id))+btn("Delete",()=>api.deleteContract(s.id,c.id))))}</div>`):["No contracts yet"]);
   }
   function row(title,sub,amount,fn,zone,style="entry"){
     return btn(`${stackBadge(zone)}<span>${esc(title)}<small>${esc(sub)}</small></span><em>${esc(amount)} ›</em>`,fn,style);
@@ -251,7 +251,7 @@ export function deck(api){
   const scanner=()=>go("contract");
   let directory="",review=false;
   const shared=new Set();
-  const capture=()=>btn("Capture now",captureNow,"hot","data-shoot");
+  const capture=()=>btn(captureLabel({},screen.rescan),captureNow,"hot","data-shoot");
   const timer=()=>btn("Link",link,"","data-delay-label");
   const started=!!s?.log?.length||!!s&&cargo(s).some(i=>i.loadedScu>0||i.unloadedScu>0);
   function openStop(stop){
@@ -283,7 +283,7 @@ export function deck(api){
     const skip=()=>{api.clear();scanner()};
     const rescan=screen.rescan;
     const target=rescan&&s.contracts.find(c=>c.id===screen.contractId);
-    if(rescan)title=rescan.afterOffer?"Double-check amounts":"Rescan amounts";
+    if(rescan)title="Rescan amounts · Accepted";
     const cancel=()=>api.finishRescan(false);
     if(rescan?.result){
       const {items,total,error}=rescan.result;
@@ -298,7 +298,7 @@ export function deck(api){
       if(rescan.warning)body+='<small class="amber">'+esc(rescan.warning)+'</small>';
       body+=btn("View scan",inspect);
       foot=(changed||error?btn(rescan.afterOffer?"Keep original":"Cancel",cancel):"")+btn("Scan again",again)+(changed?btn("Update amounts",()=>api.finishRescan(true),"hot"):
-        error?"":btn(rescan.afterOffer?"Next offer":"Back to load",cancel,"hot"));
+        error?"":btn(rescan.afterOffer?"Next offer":rescan.back.name==="load"?"Back to load":"Back to route",cancel,"hot"));
     }else if(valid&&!rescan){
       const {candidate,contract}=api.candidate(s,draft);
       model=candidate;
@@ -353,10 +353,10 @@ export function deck(api){
           esc(target.quantityScu+" SCU · "+(target.rewardAuec||"—")+" aUEC · "+target.pickupLocation)+'</small></div>'+
           '<small data-read>Open this contract, then capture or paste a screenshot.</small>'+btn("Choose image / Review",inspect);
         if(rescan.afterOffer){
-          body='<small class="mint">Added to plan · Optional check</small>'+body+
-            '<small class="amber">Star Citizen can change cargo amounts after you accept. Scan the Accepted contract to check.</small>';
+          body='<small class="mint">Added to plan · Rescan amounts</small>'+body+
+            '<small class="amber">Star Citizen can change SCU after acceptance. Open this contract in Accepted, then select Rescan amounts.</small>';
           foot=btn("Back to route",()=>{api.clear();go("dashboard")})+btn("Skip check",cancel)+
-            btn("Check amounts",captureNow,"hot","data-shoot");
+            capture();
         }else foot=btn("Cancel",cancel)+capture();
       }
       const sync=()=>{
@@ -507,10 +507,16 @@ export function deck(api){
     if(delay)delay.textContent=(captureState.local?"Local":"Link")+" · "+(captureState.delay||0)+"s";
     const shot=q("[data-shoot]");
     if(shot){
-      shot.textContent=captureState.pending?"Capturing…":captureState.message?.includes("cancel")?"Cancel · "+captureState.message.split(" · ")[1]:"Capture now";
+      shot.textContent=captureLabel(captureState,screen.rescan);
       shot.disabled=captureState.pending;
       if(captureState.message&&!captureState.pending&&!captureState.message.includes("cancel"))q("[data-status]").textContent=captureState.message;
     }
   };
   refreshLive();
+}
+
+export function captureLabel(state,rescan){
+  if(state.pending)return "Capturing…";
+  if(state.message?.includes("cancel"))return "Cancel · "+state.message.split(" · ")[1];
+  return rescan?"Rescan amounts":"Capture now";
 }

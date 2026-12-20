@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=110";
+import {deck,updateDeck} from "./mfd.js?v=111";
 import {assess} from "./assessment.js?v=106";
 import {samples} from "./samples.js?v=110";
 import {exampleContracts} from "./example.js?v=57";
@@ -55,7 +55,12 @@ document.addEventListener("paste", event => {
 function startRescan(id,afterOffer=state.screen.rescan?.afterOffer){
   clearCapture();
   const {sessionId}=state.screen;
+  const previous=state.screen;
   state.screen=rescanScreen(sessionId,id,afterOffer);
+  if(!afterOffer){
+    if(previous.rescan)state.screen.rescan.back=previous.rescan.back;
+    else if(previous.name!=="load")state.screen.rescan.back={name:"dashboard",sessionId};
+  }
   render();
 }
 
@@ -634,7 +639,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.27",
+    appVersion: "hauldeck-2.4.28",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
