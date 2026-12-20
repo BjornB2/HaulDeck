@@ -116,9 +116,8 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   const base=plan.bays.map(b=>{
     let floor="";
     for(let j=0;j<b.d;j++) for(let i=0;i<b.w;i++){
-      const p=j*b.w+i;
       const color=b.hard?"#783e37":"#203748";
-      floor+=poly(face(b.left+i,b.top+j,0,1,1),!plan.work&&b.margin[p].size&&!b.cells[p]?"#0b1720":color,1,"#112330");
+      floor+=poly(face(b.left+i,b.top+j,0,1,1),color,1,"#112330");
     }
     return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
   }).join("");

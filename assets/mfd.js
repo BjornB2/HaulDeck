@@ -1,4 +1,4 @@
-import {draw,entryRotation,shipControls} from "./map.js?v=86";
+import {draw,entryRotation,shipControls} from "./map.js?v=89";
 import {cargo,aboard,planHold} from "./hold.js?v=86";
 import {activeVisit,localPlan} from "./stop.js?v=86";
 import {captureNow,captureState,openLink} from "./link.js?v=88";

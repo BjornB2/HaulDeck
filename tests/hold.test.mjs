@@ -415,6 +415,18 @@ test("offer preview replays the full run without changing saved cargo",()=>{
   assert.equal(assess(s,route.slice(0,1)).incomplete,true);
 });
 
+test("Ironclad separation cells keep the normal grid floor",()=>{
+  const s=run("Drake Ironclad",[32,32]),p=plan(s);
+  assert.ok(p.buffer>0);
+  for(const mode of ["3D","Deck"]){
+    const svg=draw(p,s,mode,-1,0);
+    assert.doesNotMatch(svg,/#0b1720/);
+    for(const hard of [true,false]){
+      const cells=p.bays.filter(b=>b.hard===hard).reduce((n,b)=>n+b.w*b.d,0);
+      assert.equal(svg.split(hard?'fill="#783e37"':'fill="#203748"').length-1,cells);
+    }
+  }
+});
 test("small Ironclad stacks stay at the ramp with two free columns",()=>{
   const p=plan(run("Drake Ironclad",[32,32]));
   checkGeometry(p);
