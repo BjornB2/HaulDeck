@@ -1,4 +1,4 @@
-import {deck,updateDeck} from "./mfd.js?v=113";
+import {deck,updateDeck} from "./mfd.js?v=114";
 import {assess} from "./assessment.js?v=113";
 import {samples} from "./samples.js?v=113";
 import {exampleContracts} from "./example.js?v=57";
@@ -639,7 +639,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.4.30",
+    appVersion: "hauldeck-2.4.31",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -879,17 +879,12 @@ async function maxUnloadZone(zoneId) {
   const session = getCurrentSession();
   const actionLocation = getActionLocation();
   if (!session || !actionLocation) return;
+  const amounts = freightRows(session, actionLocation).map(({ item, remaining }) =>
+    zoneId === null || getItemZoneIds(item).join("|") === (zoneId || "") ? remaining : 0
+  );
+  if (!amounts.some(Boolean)) return;
+  const contracts = handIn(session, actionLocation, amounts).map(normalizeContract);
   pushUndo(session);
-  const normalizedZoneKey = zoneId || "";
-  const contracts = session.contracts.map((contract) => normalizeContract({
-    ...contract,
-    items: contract.items.map((item) => {
-      const itemZoneKey = getItemZoneIds(item).join("|");
-      if (item.dropoffLocation !== actionLocation || itemZoneKey !== normalizedZoneKey || item.loadedScu <= item.unloadedScu) return item;
-      return { ...item, unloadedScu: item.loadedScu };
-    }),
-    updatedAt: new Date().toISOString(),
-  }));
   const nextSession = { ...session, contracts, updatedAt: new Date().toISOString() };
   await saveSession(nextSession);
 }

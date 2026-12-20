@@ -282,3 +282,16 @@ test("Port Tressler offer preserves both totals when planning unknown pickups",(
   draft.items[0].quantityScu=1;
   assert.deepEqual(estimatePickups(draft).items.map(i=>i.quantityScu),[1,4,3,2]);
 });
+
+import {freightRows} from "../assets/freight.js";
+test("Unload done at Greycat clears only the local 8 of 27 SCU",()=>{
+  const here="Greycat Stanton IV Production Complex-A";
+  const session={contracts:[{items:[{dropoffLocation:here,loadedScu:8,unloadedScu:0},
+    {dropoffLocation:"B",loadedScu:10,unloadedScu:0},{dropoffLocation:"C",loadedScu:9,unloadedScu:0}]}]};
+  const amounts=freightRows(session,here).map(row=>row.remaining);
+  assert.deepEqual(amounts,[8]);
+  const contracts=handIn(session,here,amounts);
+  assert.deepEqual(contracts[0].items.map(i=>i.loadedScu-i.unloadedScu),[0,10,9]);
+  assert.equal(freightRows({contracts},here).length,0);
+  assert.equal(session.contracts[0].items[0].unloadedScu,0);
+});

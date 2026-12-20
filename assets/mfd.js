@@ -422,16 +422,25 @@ export function deck(api){
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,loadAmountLabel(i,work.loads.get(i.id)),order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
-      foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+      foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Load done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
       body=list(rows.map(i=>row(i.commodity,"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")),zoneFor(i))),narrow?2:4);
       const freight=bindings.querySelector("#freight");
+      const zones=[...new Set(rows.map(i=>(i.assignedZoneIds||[]).join("|")))];
+      const chooseStack=()=>pages("Unload stack",zones.map(key=>{
+        const amount=rows.filter(i=>(i.assignedZoneIds||[]).join("|")===key).reduce((n,i)=>n+i.loadedScu-i.unloadedScu,0);
+        const label=s.zones.find(z=>z.id===key)?.name||key||"Unassigned";
+        return btn(esc(amount+" SCU · "+label),()=>api.maxUnloadZone(key));
+      }));
       foot=back+undo+btn("Freight details",details)+(freight?btn("Elevator",()=>{
         const win=popup("Accepted amounts","");
         win.lastElementChild.append(freight);
         win.onclose=()=>bindings.querySelector("main").append(freight);
-      }):"")+btn("Unload stack",()=>pages("Unload stack",[...new Set(rows.map(i=>(i.assignedZoneIds||[]).join("|")))].map(key=>
-        btn(esc(rows.filter(i=>(i.assignedZoneIds||[]).join("|")===key).reduce((n,i)=>n+i.loadedScu-i.unloadedScu,0)+" SCU · "+(s.zones.find(z=>z.id===key)?.name||key||"Unassigned")),()=>api.maxUnloadZone(key)))));
+      }):"")+(zones.length>1?btn("Unload stack",chooseStack):"")+
+        btn("Unload done · "+work.unloadScu+" SCU",button=>{
+          button.disabled=true;
+          api.maxUnloadZone(null);
+        },"hot");
     }else{
       body=work.phase==="blocked"?"<h2>No accessible space</h2>":"<h2>Stop complete</h2>";
       foot=back+undo+btn("Continue",()=>go("dashboard"),"hot");
