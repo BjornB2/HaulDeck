@@ -119,13 +119,13 @@ func main() {
 	var servers []*http.Server
 	var listeners []net.Listener
 	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagPointToPoint != 0 {
 			continue
 		}
 		addrs, _ := iface.Addrs()
 		for _, addr := range addrs {
 			local, ok := addr.(*net.IPNet)
-			if !ok || !onLAN(local, local.IP) {
+			if !ok || (!onLAN(local, local.IP) && !local.IP.Equal(net.IPv4(127, 0, 0, 1))) {
 				continue
 			}
 			l, err := net.Listen("tcp4", net.JoinHostPort(local.IP.String(), port))
@@ -133,7 +133,11 @@ func main() {
 				fmt.Println(err)
 				continue
 			}
-			p.addresses = append(p.addresses, local.IP.String()+"  ("+iface.Name+")")
+			if !local.IP.IsLoopback() {
+				p.addresses = append(p.addresses, local.IP.String()+"  ("+iface.Name+")")
+			} else {
+				fmt.Println("  Local HaulDeck auto-connect enabled · no pairing code on this PC")
+			}
 			listeners = append(listeners, l)
 			servers = append(servers, &http.Server{Handler: p.handler(local), ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192})
 		}
@@ -145,7 +149,7 @@ func main() {
 	for i, l := range listeners {
 		go servers[i].Serve(l)
 	}
-	fmt.Println("  Link 2.2.3 · Capture only the active SC window, including overlays.")
+	fmt.Println("  Link 2.3.0 · Capture only the active SC window, including overlays.")
 	fmt.Println("  Optional: type your SC telemetry passphrase here (hidden) and press Enter.")
 	fmt.Println("  Start captures with Capture now on the paired display. Close this window to stop.")
 	passwords := make(chan string)

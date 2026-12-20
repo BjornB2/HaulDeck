@@ -1,5 +1,5 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=77";
-import {ships, approximate, capacity, aboard, planHold} from "./hold.js?v=76";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=81";
+import {fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=81";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -8,6 +8,7 @@ export function shipControls(s) {
   return `<label>Ship<select data-setting="ship" ${s.ship&&aboard(s)?"disabled":""}>${shipOptions(s)}</select></label>
     ${s.ship?`<div class="hd-pair">${control(s,"spacing","Spacing",["Balanced","Comfort","Capacity"])}
     ${control(s,"beam","Loading tool",["Ship tractor","Handheld","ATLS","External"])}</div>
+    ${control({...s,packing:fixedCrates(s)?"Largest first":"Flexible"},"packing","Crate sizing",["Largest first","Flexible"])}
     ${aboard(s)?"<small>Unload cargo before switching ships.</small>":""}`:""}
     ${control(s,"priority","Route priority",["Fewest stops","Fewest jumps","Fastest estimate"])}`;
 }
@@ -116,7 +117,7 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     let floor="";
     for(let j=0;j<b.d;j++) for(let i=0;i<b.w;i++){
       const p=j*b.w+i;
-      const color=b.hard?"#49372c":"#203748";
+      const color=b.hard?"#783e37":"#203748";
       floor+=poly(face(b.left+i,b.top+j,0,1,1),!plan.work&&b.margin[p].size&&!b.cells[p]?"#0b1720":color,1,"#112330");
     }
     return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
@@ -186,19 +187,23 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
     const x=Math.max(...row.map(b=>b.left+b.w))/2;
     const edge=s.reverse?Math.max(...row.map(b=>b.d)):0;
     const sign=s.reverse?-1:1;
-    const size=Math.max(26,Math.max(maxX-minX,maxY-minY)*.095);
-    const [u,baseY]=point(x,edge-sign*(s.reverse ? 0.45 : 1.35)).split(",").map(Number);
-    const [a,b]=point(x,edge+sign).split(",").map(Number);
     const outgoing=plan.work?.phase==="unload";
-    const angle=Math.atan2(b-baseY,a-u)*180/Math.PI+(outgoing?180:0);
-    const height=iso && b>baseY ? Math.max(...row.map(bay=>bay.h)) : 0;
-    const v=baseY-height*19;
-    minX=Math.min(minX,u-size);maxX=Math.max(maxX,u+size);
-    minY=Math.min(minY,v-size);maxY=Math.max(maxY,v+size);
-    marker=`<g transform="translate(${u} ${v}) rotate(${angle}) scale(${size/40})${outgoing?" translate(40 0)":""}" pointer-events="none">
-      <title>${entry} · ${outgoing?"Unload out of the hold":"Load into the hold"}</title>
-      <path d="M0 0 L-18 -12 V-5 H-40 V5 H-18 V12 Z" fill="${outgoing?"#ffb65c":"#54ebd4"}" stroke="#04111c" stroke-width="2" stroke-linejoin="round"/>
-    </g>`;
+    // Build the arrow in deck coordinates. Keep its nearest vertex outside the opening.
+    // When viewed across the roof, clear the projected height of the nearest bay.
+    const behind=iso&&((rot===0||rot===3)===(sign>0));
+    const gap=1.6+(behind?Math.max(...row.map(b=>b.h))*19/18:0);
+    const tip=point(x,edge-sign*gap).split(",").map(Number);
+    const tail=point(x,edge-sign*(gap+3.6)).split(",").map(Number);
+    const angle=Math.atan2(tip[1]-tail[1],tip[0]-tail[0])*180/Math.PI+(outgoing?180:0);
+    const c=Math.cos(angle*Math.PI/180),sn=Math.sin(angle*Math.PI/180);
+    const points=[[0,0],[1.35,1.5],[.5,1.5],[.5,3.6],[-.5,3.6],[-.5,1.5],[-1.35,1.5]]
+      .map(([u,v])=>{
+        const [px,py]=point(x+u,edge-sign*(gap+(outgoing?3.6-v:v))).split(",");
+        const dx=px-tip[0],dy=py-tip[1];
+        return [dx*c+dy*sn,dy*c-dx*sn].join(",");
+      });
+    marker=`<g transform="translate(${tip}) rotate(${angle})"><title>${entry} ramp · ${outgoing?"Unload":"Load"}</title>`+
+      poly(points,outgoing?"#ffb65c":"#54ebd4",1,"#04111c")+"</g>";
   }
   return `<svg viewBox="${minX-24} ${minY-18} ${maxX-minX+48} ${maxY-minY+36}" role="img" aria-label="Cargo layout, ${mode} view, ${entry} access">${base}${shapes}${numbers}${marker}</svg>`;
 }
@@ -255,6 +260,7 @@ export function mapPanel(s,stops,location="",actions=null) {
   const p=work?localPlan(s,stops,work):planHold(s,stops);
   const loaded=aboard(s),planned=work?work.loadScu:p.items.reduce((n,i)=>n+i.next+i.later,0),cap=capacity(s.ship);
   const notes=[
+    fixedCrates(s) && planned && "Estimated per cargo line, largest crates first. Check the maximum size against the accepted contract.",
     p.missing && `${p.missing} SCU cannot be placed. Split the load before departure.`,
     p.hard && `${p.hard} SCU in the left tractor blind spot.`,
     (!work || work.phase==="unload") && p.blocked && "A later stack obstructs an earlier stop. Review the loading order.",

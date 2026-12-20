@@ -114,3 +114,33 @@ func TestCapturePermission(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalOnly(t *testing.T) {
+	local := &net.IPNet{IP: net.IPv4(127, 0, 0, 1), Mask: net.CIDRMask(8, 32)}
+	for _, c := range []struct {
+		origin, remote string
+		code           int
+	}{{site, "127.0.0.1", 204}, {"", "127.0.0.1", 404}, {"https://example.com", "127.0.0.1", 404}, {site, "192.168.1.1", 404}} {
+		r := httptest.NewRequest("OPTIONS", "http://127.0.0.1:48261/offer", nil)
+		r.RemoteAddr = c.remote + ":5000"
+		r.Header.Set("Origin", c.origin)
+		w := httptest.NewRecorder()
+		new(pairing).handler(local)(w, r)
+		if w.Code != c.code {
+			t.Fatal(c, w.Code)
+		}
+	}
+}
+func TestSparseFrames(t *testing.T) {
+	var tr tracker
+	for _, c := range []struct {
+		data []byte
+		want string
+	}{{append([]byte{8, 1}, wrap([]byte("Freight"), 2, 2)...), "Freight"}, {[]byte{8, 1}, "Freight"}, {[]byte{8, 2}, ""}, {nil, ""}} {
+		var result map[string]any
+		json.Unmarshal([]byte(tr.read(wrap(c.data, 6, 2, 7))), &result)
+		if result["title"] != c.want {
+			t.Fatal(result)
+		}
+	}
+}

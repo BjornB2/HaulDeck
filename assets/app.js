@@ -1,12 +1,15 @@
+import {deck,updateDeck} from "./mfd.js?v=81";
+import {assess} from "./assessment.js?v=81";
+import {samples} from "./samples.js?v=81";
 import {exampleContracts} from "./example.js?v=57";
-import {initLink,openLink,captureState,captureNow} from "./link.js?v=69";
+import {initLink,openLink,captureState,captureNow} from "./link.js?v=81";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=76";
-import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=76";
-import {visit,activeVisit,loadContract} from "./stop.js?v=77";
-import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=77";
+import {readBackup} from "./backup.js?v=81";
+import {ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=81";
+import {visit,activeVisit,loadContract} from "./stop.js?v=81";
+import {mapPanel, bindMap, shipControls, gridPreview, bindPreview} from "./map.js?v=81";
 import {homeHero} from "./home.js?v=51";
-import { capturePanel, bindCapture } from "./capture.js?v=74";
+import { clearCapture, capturePanel, bindCapture } from "./capture.js?v=81";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -39,11 +42,12 @@ let state = {
   undo: null,
 };
 
-let telemetry=null, pendingImage=null;
+let telemetry=null, pendingImage=null,lastShip=null,classic=false;
+const researching=new URLSearchParams(location.search).has("research");
 boot();
 
 document.addEventListener("paste", event => {
-  if (!["dashboard","contract"].includes(state.screen.name) || app.querySelector("dialog[open]")) return;
+  if (!["dashboard","contract"].includes(state.screen.name) || app.querySelector("dialog[open]:not(:has(.scanbox))")) return;
   const image = [...event.clipboardData.files].find(file => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
@@ -75,13 +79,24 @@ function applyScan(job,explicit){
   };
   job.applied=true;
   job.message="Draft filled · "+scan.items.reduce((n,i)=>n+i.quantityScu,0)+" SCU · Check before saving.";
-  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft};
+  state.screen={name:"contract",sessionId:state.screen.sessionId,preset:draft,scanSnapshot:"pending",warning:job.board?.checkAmounts?"Verify SCU · readings differ":scan.review?.length?"Verify pickup":""};
   render();
   // Compare rendered form values so numeric inputs and select defaults round-trip.
   state.screen.scanSnapshot=JSON.stringify(collectDraftFromForm());
 }
 
 function receiveImage(image) {
+  if(!classic&&state.screen.scanSnapshot){
+    alert("Add or skip the current offer before scanning another one.");
+    return;
+  }
+  const viewer=app.querySelector("dialog[open] .scanbox");
+  if(viewer){
+    app.querySelector(".app-shell main").append(viewer.querySelector(".capture"));
+    const dialog=viewer.closest("dialog");
+    dialog.onclose=null;
+    dialog.close();
+  }
   if(!["dashboard","contract"].includes(state.screen.name)||document.querySelector("dialog[open]")){
     pendingImage=image;
     updateTelemetry();
@@ -104,7 +119,12 @@ async function boot() {
     extendCatalog(data.extraLocations || [], data.extraCommodities || []);
     render();
     registerServiceWorker();
-    initLink({onImage:receiveImage,onCapture:updateTelemetry,onTelemetry:frame=>{telemetry=frame;updateTelemetry()}});
+    initLink({onImage:receiveImage,onCapture:updateTelemetry,onTelemetry:frame=>{
+      telemetry=frame;
+      if(frame?.ship)lastShip={name:frame.ship,time:Date.now()};
+      if(!frame)lastShip=null;
+      updateTelemetry()
+    }});
   } catch (error) {
     app.innerHTML = `<main class="empty-state danger"><h1>HaulDeck could not start</h1><p>${escapeHtml(error.message)}</p></main>`;
   }
@@ -283,7 +303,7 @@ function render() {
         <button data-export>Download backup</button>
         <button data-import>Import runs</button><input type="file" accept=".json" hidden id="backup-file">
         <small>Import adds copies of your runs. Existing runs are kept.</small>
-        <a href="https://github.com/BjornB2/HaulDeck/releases/latest" target="_blank" rel="noopener">Download desktop &amp; Windows Link ↗</a>
+        <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.0/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener">Download Windows Link ↗</a>
         <button data-close>Close</button>
       </dialog>
       <dialog id="catalog-dialog">
@@ -307,6 +327,27 @@ function render() {
     else bindPreview(session,routeFor(session));
   }
   bindCapture(state.catalogs,null,applyScan);
+  const enabled=!classic&&state.screen.name!=="zones";
+  document.body.classList.toggle("deck-open",enabled);
+  const toggle=app.querySelector("[data-deck]");
+  toggle.onclick=()=>{
+    classic=false;
+    if(state.screen.name==="contract")state.screen.preset=collectDraftFromForm();
+    if(state.screen.name==="zones")state.screen.name="dashboard";
+    render();
+  };
+  if(enabled){
+    for(const d of app.querySelectorAll(".app-shell > dialog"))app.append(d);
+    deck({app,state,session,screen:state.screen,location:session?getRouteOrigin(session):"",routeFor,paint:render,classic:()=>{classic=true},
+      navigate:(name,sessionId,contractId)=>{
+        if(name==="home"||sessionId!==state.screen.sessionId)state.activeLocation="";
+        state.screen={name,sessionId,contractId}; render()
+      },
+      telemetry:()=>telemetry,signals,quantum,setting:changeSetting,start:setStartLocation,arrive:goToActions,
+      draft:collectDraftFromForm,validate:validateDraft,candidate:trial,save:saveContract,clear:clearCapture,
+      optimize:refineRoute,unload:i=>maxProgress(session.contracts.find(c=>c.items.includes(i)).id,i.id,"unload"),
+      research:researching&&session?()=>samples(session):null});
+  }
 }
 
 function renderTopbar(session) {
@@ -314,10 +355,10 @@ function renderTopbar(session) {
     <header class="topbar">
       <button class="ghost icon-button" data-nav="home" aria-label="Home">HD</button>
       <div>
-        <p class="eyebrow">HaulDeck 2.2.3 · SC 5.0</p>
+        <p class="eyebrow">HaulDeck 2.3 · SC 5.0</p>
         <h1>${escapeHtml(session?.name ?? "Cargo runs")}</h1>
       </div>
-      <nav class="deck-tools">
+      <nav class="deck-tools"><button data-deck>MFD</button>
         ${state.screen.name==="dashboard"?`<button class="ghost" data-crew>Crew</button>`:""}
         <button class="ghost" data-link>Link</button><button class="ghost" data-menu>Tools</button>
       </nav>
@@ -894,7 +935,7 @@ function createDebugExport(session) {
     app: "HaulDeck",
     exportType: "debug-run",
     exportedAt: new Date().toISOString(),
-    appVersion: "hauldeck-2.2.3",
+    appVersion: "hauldeck-2.3.0",
     routeOrigin,
     activeLocation: state.activeLocation,
     routePlan: routeFor(session),
@@ -1046,12 +1087,17 @@ async function saveContract(sessionId, contractId) {
     return;
   }
 
-  const contracts = contractId
-    ? session.contracts.map((contract) => contract.id === contractId ? updateContract(contract, draft) : contract)
-    : [createContract(draft), ...session.contracts];
+  const {candidate,contract}=trial(session,draft);
+  const contracts=candidate.contracts;
+  if(classic){
+    const comparison=assess(candidate,routeFor(candidate),new Set(contract.items.map(i=>i.id)));
+    if(!confirm(comparison.status+" · "+contract.quantityScu+" SCU. Save to HaulDeck?"))return;
+  }
+  const again=!!state.screen.scanSnapshot&&!contractId&&!classic;
+  clearCapture();
 
   await saveSession(autoAssignZones({ ...session, contracts, updatedAt: new Date().toISOString() }));
-  state.screen = { name: "dashboard", sessionId };
+  state.screen = { name: again?"contract":"dashboard", sessionId };
   render();
 }
 
@@ -1906,7 +1952,30 @@ function earnings(sessions) {
     <div title="From first arrival through completion, including breaks"><span>Per hour · timed runs</span><strong>${elapsed>=60000?Math.round(timed*3600000/elapsed).toLocaleString():"—"}</strong></div></section>`;
 }
 
+function trial(s,draft){
+  const id=state.screen.contractId;
+  const contract=id?updateContract(s.contracts.find(c=>c.id===id),draft):createContract(draft);
+  const contracts=id?s.contracts.map(c=>c.id===id?contract:c):[contract,...s.contracts];
+  return {contract,candidate:autoAssignZones({...s,contracts},{touch:false})};
+}
+function quantum(t,first){
+  if(!t?.destination)return "";
+  const n=String(t.destination),target=state.catalogs.locations.find(l=>[l.name,...l.aliases].includes(n));
+  const prefix=first&&first.name!==(target?.name||n)?"Check waypoint · ":"";
+  return prefix+n+(Number.isFinite(t.eta)?" · "+t.eta+"s":"")+(Number.isFinite(t.km)?" · "+t.km.toLocaleString()+" km":"")
+}
+function signals(){
+  const t=telemetry;
+  const label=t?.ship?"Live · "+t.ship:lastShip?"Last seen · "+lastShip.name+" · "+Math.floor((Date.now()-lastShip.time)/60000)+" min ago":"Ship · At vehicle controls only";
+  const deadline=Number(t?.deadline);
+  const session=getCurrentSession();
+  return [captureState.connected?(captureState.local?"Local helper":"LAN helper"):"Link disconnected",label,
+    t?.location?"Live · "+t.location:"Location · Waiting for player",
+    t?.title?[t.title,t.objective,t.done+"/"+t.total,deadline?"Expires in "+Math.max(0,Math.ceil((deadline-Date.now())/60000))+" min":""].filter(Boolean).join(" · "):"Tracked contract · No data",
+    quantum(t,session?routeFor(session)[0]:null)||"Quantum · Available when targeting or in transit"];
+}
 function updateTelemetry(){
+  updateDeck();
   const bar=app.querySelector("#telemetry");
   if(!bar)return;
   bar.replaceChildren();
@@ -1934,7 +2003,7 @@ function updateTelemetry(){
     const norm=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,"");
     const model=Object.keys(ships).sort((a,b)=>b.length-a.length).find(name=>norm(ship).endsWith(norm(name.split(" ").slice(1).join(" "))));
     if(model && s.ship!==model && !aboard(s))add("Use "+model,()=>changeSetting("ship",model));
-    const match=state.catalogs.locations.find(place=>[place.name,...place.aliases].some(n=>norm(n)===norm(location)));
+    const match=[...(Array.isArray(telemetry.locations)?telemetry.locations:[location])].reverse().map(v=>state.catalogs.locations.find(place=>[place.name,...place.aliases].some(n=>norm(n)===norm(v)))).find(Boolean);
     if(match && match.name!==s.routeLocation)add("Arrive at "+match.name,()=>goToActions(match.name));
     if(title)add("Draft tracked contract",()=>{
       state.screen={name:"contract",sessionId:s.id,preset:{contractName:title,issuer,notes:objective,pickupLocation:match?.name||s.startLocation}};
@@ -1994,20 +2063,16 @@ function bindTools(){
     const out=app.querySelector("#advice");
     const errors=validateDraft(draft);
     if(errors.length){out.textContent=errors.join(" ");return}
-    const id=state.screen.contractId;
-    const contracts=id?s.contracts.map(c=>c.id===id?updateContract(c,draft):c):[...s.contracts,createContract(draft)];
-    const candidate=autoAssignZones({...s,contracts},{touch:false});
+    const {candidate}=trial(s,draft);
     const stops=routeFor(candidate);
     const diff=stops.length-routeFor(s).length;
     const peak=Math.max(0,...stops.map(v=>v.onboardAfterScu));
     const advice=[`${diff>0?"+":""}${diff} stops · ${peak} SCU peak · ${stops.length} stops total.`];
     if(stops.reduce((n,v)=>n+v.unloadScu,0)<cargo(candidate).reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0))advice.push("Route incomplete.");
     if(s.ship){
-      const p=planHold(candidate,stops);
-      advice.push(p.missing?`${p.missing} SCU unplaced.`:"Current wave fits the estimated grid.");
-      if(p.hard)advice.push(`${p.hard} SCU in difficult reach.`);
-      if(p.gap<p.preferred)advice.push("Requires closer stacks.");
-      if(p.blocked)advice.push("A stack may obstruct unloading.");
+      const p=assess(candidate,stops);
+      advice.push(p.status,p.failedAt);
+      if(p.close)advice.push("Requires closer stacks.");
     }
     out.textContent=advice.join(" ");
   });

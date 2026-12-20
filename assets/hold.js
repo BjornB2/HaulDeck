@@ -123,7 +123,11 @@ function wave(session, stops, first) {
     rank(a)-rank(b) || b.quantityScu-a.quantityScu);
 }
 
-function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
+export const fixedCrates=s=>s.packing==="Largest first" ||
+  (!s.packing && s.ship?.startsWith("Drake Ironclad"));
+
+// Predict the freight elevator inventory before considering any bay geometry.
+function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false) {
   const [entry,grids]=ships[session.ship];
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
@@ -131,12 +135,40 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
     return {w,d,h,index,max,label,hard,cells:Array(w*d*h).fill(null),margin:Array.from({length:w*d},()=>new Set())};
   });
   const sequence=[...bays].sort((a,b)=>Number(a.max===1)-Number(b.max===1)||Number(a.hard)-Number(b.hard));
+  const ramp=["Front","Rear","Side"].includes(entry);
+  const extended=session.ship==="Drake Ironclad"&&!session.reverse;
+  const lane=b=>extended&&b.index<4?b.index%2:b.index;
+  const offset=b=>extended&&[2,3].includes(b.index)?20:0;
+  if(deep)sequence.sort((a,b)=>Number(a.max===1)-Number(b.max===1)||Number(a.hard)-Number(b.hard)||offset(b)-offset(a));
   const boxes=[];
+  // Index complete approach lanes, including every vertical cell crossed by a crate.
+  const tracks=new Map();
+  function track(b,x,z){
+    const key=(lane(b)*128+z)*256+x;
+    if(!tracks.has(key))tracks.set(key,[]);
+    return tracks.get(key);
+  }
+  const distance=(b,y,d)=>offset(b)+(session.reverse?b.d-y-d:y);
+  const phaseRank={loaded:0,next:1,later:2};
+  function reachable(b,x,y,z,w,d,h,item,phase){
+    if(!ramp)return true;
+    const dist=distance(b,y,d);
+    for(let i=x;i<x+w;i++)for(let k=z;k<z+h;k++){
+      for(const other of track(b,i,k)){
+        const front=distance(bays[other.bay],other.y,other.d)<dist;
+        if(front && phaseRank[other.phase]<phaseRank[phase])return false;
+        if(!front && phaseRank[other.phase]>phaseRank[phase])return false;
+        if(deep && (front?other.order>item.order:other.order<item.order))return false;
+      }
+    }
+    return true;
+  }
   let missing=0, hard=0, blocked=false;
   function place(box) {
     const {bay,x,y,z,w,d,h,name}=box;
     const b=bays[bay];
     boxes.push(box);
+    if(ramp)for(let i=x;i<x+w;i++)for(let k=z;k<z+h;k++)track(b,i,k).push(box);
     if(b.hard) hard+=w*d*h;
     for(let j=y;j<y+d;j++) for(let i=x;i<x+w;i++) {
       for(let k=z;k<z+h;k++) b.cells[(k*b.d+j)*b.w+i]=box;
@@ -175,8 +207,9 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
   const choices=sequence.flatMap(bay=>crates.map(crate=>({bay,crate})));
   if(largeFirst)choices.sort((a,b)=>Number(a.bay.max===1)-Number(b.bay.max===1) ||
     Number(a.bay.hard)-Number(b.bay.hard) || b.crate[0]-a.crate[0]);
-  function find(item,n,phase) {
+  function find(item,n,phase,required) {
     for(const {bay,crate:[size,a,b,h]} of choices) {
+      if(required && size!==required)continue;
       const {w:W,d:D,h:H,index}=bay;
       // Try a shallow last row to avoid leaving thin strips for the next destination.
       const edge=session.reverse?D-1:0;
@@ -185,35 +218,41 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false) {
       if(size>n || size>bay.max || size>(item.boxLimit||32) || h>H) continue;
       for(const [w,d] of a===b?[[a,b]]:[[a,b],[b,a]]) {
         if(w>W||d>D||(shallow && d>2)) continue;
-        for(let t=0;t<=D-d;t++) for(let z=0;z<=H-h;z++) for(let x=0;x<=W-w;x++) {
-          const y=session.reverse?D-d-t:t;
-          if(fits(bay,x,y,z,w,d,item,phase)) return {bay:index,x,y,z,w,d,h,size};
+        for(let t=0;t<=D-d;t++) for(let a=0;a<=(deep?W-w:H-h);a++) for(let b=0;b<=(deep?H-h:W-w);b++) {
+          const col=deep?a:b,z=deep?b:a;
+          const right=deep && extended && index%2===1;
+          const x=right?W-w-col:col;
+          const y=Boolean(session.reverse)!==deep?D-d-t:t;
+          if(fits(bay,x,y,z,w,d,item,phase)&&reachable(bay,x,y,z,w,d,h,item,phase)) return {bay:index,x,y,z,w,d,h,size};
         }
       }
     }
   }
-  for(const item of items) {
+  const fixed=fixedCrates(session);
+  for(const item of deep?[...items].sort((a,b)=>b.order-a.order):items) {
     for(const phase of ["loaded","next","later"]) {
       let n=phase==="loaded"?remaining.get(item.id):item[phase];
+      const reserve=phase==="loaded"?0:Math.max(0,item.quantityScu-item.loadedScu-n-(phase==="later"?item.next:0));
       while(n>0) {
-        const pos=find(item,n,phase);
+        // A partial trip cannot turn a full-size crate into smaller boxes.
+        const required=fixed?crates.find(([size])=>size<=n+reserve && size<=(item.boxLimit||32))?.[0]??0:0;
+        const pos=find(item,n,phase,required);
+        if(!pos && required && required<=n){
+          // Identical boxes cannot fit either. Still try the actual remainder.
+          missing+=n-n%required;
+          n%=required;
+          continue;
+        }
         if(!pos) {missing+=n; break;}
         place({...pos,phase,id:item.id,name:item.name,order:item.order});
         n-=pos.size;
       }
     }
   }
-  for(const b of bays) {
-    for(let x=0;x<b.w;x++) {
-      let last=0;
-      for(let j=0;j<b.d;j++) {
-        const y=session.reverse?b.d-1-j:j;
-        const box=b.cells[y*b.w+x];
-        if(!box) continue;
-        if(last>box.order && !["Lift","External"].includes(entry)) blocked=true;
-        last=box.order;
-      }
-    }
+  for(const line of tracks.values()){
+    const depth=box=>distance(bays[box.bay],box.y,box.d);
+    line.sort((a,b)=>depth(a)-depth(b));
+    if(line.some((b,i)=>i && line[i-1].order>b.order))blocked=true;
   }
   const buffer=bays.reduce((n,b)=>n+b.margin.filter((m,p)=>m.size&&!b.cells[p]).length*b.h,0);
   return {items,bays,boxes,blocked,missing,hard,buffer,gap,entry};
@@ -226,11 +265,18 @@ export function planHold(session,stops,first="") {
   const items=wave(session,stops,first);
   const preferred=session.spacing==="Comfort"?2:session.spacing==="Capacity"?0:1;
   function layout(gap) {
-    let best=pack(session,items,gap);
+    const ramp=fixedCrates(session)&&["Front","Rear","Side"].includes(ships[session.ship][0]);
+    let best=pack(session,items,gap,0,false,ramp);
+    if(ramp&&(best.missing||best.hard||best.blocked)){
+      const alt=pack(session,items,gap);
+      const penalty=p=>p.missing*1e6+Number(p.blocked)*1e5+p.hard;
+      if(penalty(alt)<penalty(best))best=alt;
+    }
     const compare=other=>{
       if(other.missing>best.missing || other.hard>best.hard || (other.blocked&&!best.blocked))return;
       if(other.missing<best.missing || other.boxes.length<best.boxes.length)best=other;
     };
+    if(fixedCrates(session))return best;
     if(best.boxes.length<=250 && new Set(items.map(i=>i.name)).size>1)
       compare(pack(session,items,gap,32));
     if(best.bays.length>1 && best.boxes.some(b=>b.phase!=="loaded"&&b.size<32)){

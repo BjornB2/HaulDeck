@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=76";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=81";
 
 // A visit is scoped to the selected location even once the planner advances.
 export function visit(s,stops,location,priority="") {
@@ -27,6 +27,11 @@ export function loadingOrder(s,plan,queue){
     const offset=extended&&(b.bay===2||b.bay===3)?plan.bays[b.bay-2].d:0;
     return ramp?offset+(s.reverse?plan.bays[b.bay].d-b.y:b.y+b.d):0;
   };
+  const wall=b=>{
+    const bay=plan.bays[b.bay];
+    if(extended&&b.bay<4)return b.bay%2?bay.w-b.x-b.w:b.x;
+    return Math.min(b.x,bay.w-b.x-b.w);
+  };
   const lanes=new Map(),edges=[];
   for(const box of boxes){
     const bay=plan.bays[box.bay];
@@ -53,10 +58,12 @@ export function loadingOrder(s,plan,queue){
   // Aggregate physical prerequisites by contract or cargo line. When two
   // groups straddle each other keep supports first and report the obstruction.
   function order(keys,key){
-    const pending=new Map(keys.map(k=>[k,{key:k,under:new Set(),behind:new Set(),depth:0}]));
+    const pending=new Map(keys.map(k=>[k,{key:k,under:new Set(),behind:new Set(),depth:0,wall:Infinity}]));
     for(const b of boxes){
       const node=pending.get(key(b));
+      if(depth(b)>node.depth)node.wall=Infinity;
       node.depth=Math.max(node.depth,depth(b));
+      if(depth(b)===node.depth)node.wall=Math.min(node.wall,wall(b));
     }
     for(const {before,after,support} of edges){
       const a=key(before),b=key(after);
@@ -65,7 +72,7 @@ export function loadingOrder(s,plan,queue){
     const result=[];
     while(pending.size){
       const first=[...pending.values()].sort((a,b)=>a.under.size-b.under.size||
-        a.behind.size-b.behind.size||b.depth-a.depth)[0];
+        a.behind.size-b.behind.size||b.depth-a.depth||a.wall-b.wall)[0];
       result.push(first.key);
       pending.delete(first.key);
       for(const node of pending.values()){
@@ -94,7 +101,7 @@ export function loadingOrder(s,plan,queue){
     requires.get(box).forEach(append);
     sequence.push(box);
   }
-  boxes.sort((a,b)=>depth(b)-depth(a)||a.z-b.z).forEach(append);
+  boxes.sort((a,b)=>depth(b)-depth(a)||wall(a)-wall(b)||a.z-b.z).forEach(append);
   return {contracts,lines,risks,ramp,sequence};
 }
 

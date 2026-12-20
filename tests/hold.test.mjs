@@ -31,17 +31,17 @@ function checkGeometry(p){
 }
 test("Each profile packs its nominal volume without overlaps or floating crates",()=>{
   for(const ship of Object.keys(ships)){
-    const p=plan(run(ship,[capacity(ship)]));
+    const p=plan({...run(ship,[capacity(ship)]),packing:"Flexible"});
     assert.equal(p.missing,0,ship);
     assert.equal(p.boxes.reduce((n,b)=>n+b.size,0),capacity(ship),ship);
     checkGeometry(p);
   }
 });
 test("Ironclad reserves hard-to-reach bays and special vaults",()=>{
-  const p=plan(run("Drake Ironclad",[1080]));
+  const p=plan({...run("Drake Ironclad",[1080]),packing:"Flexible"});
   assert.equal(p.hard,0);
   assert.equal(p.boxes.filter(b=>b.bay>=4).length,0);
-  const full=plan(run("Drake Ironclad",[2200]));
+  const full=plan({...run("Drake Ironclad",[2200]),packing:"Flexible"});
   assert.equal(full.hard,1080);
   assert.equal(full.boxes.filter(b=>b.bay>=4).length,40);
 });
@@ -72,7 +72,7 @@ test("Loaded positions survive a new contract, backup and replan",()=>{
   const next=plan(restored);
   checkGeometry(next);
   assert.deepEqual(next.boxes.filter(b=>b.id==="line0").map(b=>[b.bay,b.x,b.y,b.z]),s.pins.map(b=>[b.bay,b.x,b.y,b.z]));
-  assert.throws(()=>readBackup(text.replace('"x":0','"x":999')));
+  assert.throws(()=>readBackup(text.replace(/"x":\d+/,'"x":999')));
 });
 test("Manual priority follows pickup dependencies and recorded travel costs",()=>{
   const s=run("Drake Corsair",[8,8]);
@@ -124,7 +124,7 @@ test("Ironclad example collects at three stops and completes all three deliverie
   assert.equal(p.items.reduce((n,i)=>n+i.later,0),320);
   assert.equal(p.missing,0);
   assert.equal(stops.at(-1).onboardAfterScu,0);
-  assert.equal(p.boxes.length,20);
+  assert.equal(p.boxes.length,19);
   assert.deepEqual(p.boxes.filter(box=>box.name==="Orison").map(b=>b.size),Array(6).fill(32));
   const all=draw(p,session,"3D",-1,0);
   const now=draw(p,session,"3D",-1,0,true);
@@ -193,7 +193,7 @@ test("Oversize line uses only the planned amount per Cutter trip",()=>{
 });
 
 test("Both Orison piles carry stack 2 at the Ironclad delivery",()=>{
-  const base=run("Drake Ironclad",[]);
+  const base={...run("Drake Ironclad",[]),packing:"Flexible"};
   base.contracts=exampleContracts.map((c,k)=>({...c,items:c.items.map((item,j)=>({
     ...item,id:k+"-"+j,loadedScu:0,unloadedScu:0
   }))}));
@@ -228,7 +228,7 @@ test("Both Orison piles carry stack 2 at the Ironclad delivery",()=>{
 
 test("Ironclad avoids strips of tiny crates without giving up the gap",()=>{
   for(const n of [352,448,512]){
-    const s=run("Drake Ironclad",[n,192,96]);
+    const s={...run("Drake Ironclad",[n,192,96]),packing:"Flexible"};
     const stops=[{loads:s.contracts[0].items.map(i=>({id:i.id,amount:i.quantityScu}))},
       ...s.contracts[0].items.map((i,k)=>({name:i.dropoffLocation,sequence:k+2,unloadScu:i.quantityScu}))];
     const p=planHold(s,stops);
@@ -360,7 +360,7 @@ test("Ironclad warns when a selected contract obstructs deeper cargo",()=>{
   const selected=activeVisit(s,stops,"Hub","rear");
   assert.equal(selected.contract.id,"rear");
   assert.equal(selected.queue[0].id,"contract");
-  assert.ok(selected.physical.risks.get(selected.contract).has("B · Stop 0"));
+  assert.ok(selected.physical.risks.get(selected.contract).has("D · Stop 0"));
   assert.equal(activeVisit(s,stops,"Hub").physical.risks.has(s.contracts[0]),false);
 });
 
@@ -372,4 +372,45 @@ test("Only aligned Ironclad bays share an approach",()=>{
   const s={ship:"Drake Ironclad"};
   assert.ok(loadingOrder(s,plan,queue).risks.get(queue[0]).has("D · Far"));
   assert.equal(loadingOrder(s,{...plan,boxes:[front,{...rear,bay:2}]},queue).risks.size,0);
+});
+
+test("Ironclad estimates freight per line before choosing a bay",()=>{
+  const s=run("Drake Ironclad",[816,39,34]);
+  s.contracts[0].items[1].boxLimit=16;
+  const p=plan(s);
+  checkGeometry(p);
+  assert.equal(p.missing,0);
+  const sizes=i=>p.boxes.filter(b=>b.id==="line"+i).map(b=>b.size);
+  assert.deepEqual(sizes(0),[...Array(25).fill(32),16]);
+  assert.deepEqual(sizes(1),[16,16,4,2,1]);
+  assert.deepEqual(sizes(2),[32,2]);
+});
+
+test("An Ironclad cannot fill narrow strips with invented small crates",()=>{
+  const p=plan(run("Drake Ironclad",[2048]));
+  checkGeometry(p);
+  assert.ok(p.boxes.every(b=>b.size===32));
+  assert.equal(p.boxes.length,54);
+  assert.equal(p.missing,320);
+});
+
+test("A partial pickup leaves whole containers at the station",()=>{
+  const s=run("Drake Ironclad",[96]);
+  const p=planHold(s,[{loads:[{id:"line0",amount:50}]}]);
+  assert.deepEqual(p.boxes.map(b=>b.size),[32]);
+  assert.equal(p.missing,18);
+});
+
+import {assess} from "../assets/assessment.js";
+test("offer preview replays the full run without changing saved cargo",()=>{
+  const s=run("Drake Ironclad",[60,85,91,59]);
+  const before=structuredClone(s);
+  const route=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  const preview=assess(s,route);
+  assert.deepEqual(s,before);
+  assert.equal(preview.incomplete,false);
+  assert.equal(preview.missing,0);
+  assert.equal(preview.grid.boxes.reduce((n,b)=>n+b.size,0),295);
+  checkGeometry(preview.grid);
+  assert.equal(assess(s,route.slice(0,1)).incomplete,true);
 });

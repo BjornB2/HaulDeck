@@ -1,0 +1,45 @@
+name: Publish HaulDeck
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare browser files
+        env:
+          LIVE_HEAD: ${{ secrets.LIVE_HEAD }}
+        run: |
+          mkdir _site
+          cp -R assets public index.html service-worker.js _site/
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          page = Path('_site/index.html')
+          html = page.read_text()
+          assert html.count('</head>') == 1
+          page.write_text(html.replace('</head>', os.environ['LIVE_HEAD'].strip() + '\n  </head>'))
+          PY
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5.0.1

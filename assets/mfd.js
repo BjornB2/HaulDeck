@@ -1,0 +1,235 @@
+import {draw,entryRotation,shipControls} from "./map.js?v=81";
+import {cargo,aboard,planHold} from "./hold.js?v=81";
+import {activeVisit,localPlan} from "./stop.js?v=81";
+import {captureNow,captureState,openLink} from "./link.js?v=81";
+import {assess} from "./assessment.js?v=81";
+
+const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
+export function updateDeck(){refreshLive?.()}
+export function deck(api){
+  const {app,state,session:s,routeFor,screen,location,telemetry}=api;
+  refreshLive=null;
+  const classic=app.querySelector(".app-shell");
+  const click=selector=>classic.querySelector(selector)?.click();
+  const go=name=>api.navigate(name,s?.id);
+  const old=()=>{document.body.classList.remove("deck-open");root.remove();refreshLive=null;api.classic()};
+  const root=document.createElement("div");
+  root.id="deck";app.append(root);
+  document.body.classList.add("deck-open");
+  const q=sel=>root.querySelector(sel);
+  const key=[s?.id,screen.name,screen.pickupChoice,location].join("/");
+  if(key!==lastScreen){rotation=0;page=0;lastScreen=key}
+  const actions=[];
+  const btn=(title,fn,cls="",attrs="")=>`<button type="button" class="${cls}" data-do="${actions.push(fn)-1}" ${attrs}>${title}</button>`;
+  root.onclick=e=>{
+    const button=e.target.closest("[data-do]");
+    if(button)actions[button.dataset.do]?.(button);
+  };
+  function popup(title,body){
+    const win=q("dialog");
+    win.innerHTML=`<div class="between"><strong>${esc(title)}</strong>${btn("Close ×",()=>win.close())}</div><div>${body}</div>`;
+    if(!win.open)win.showModal();
+    return win;
+  }
+  function pages(title,rows,index=0){
+    const size=innerHeight<550?2:4;
+    popup(title,rows.slice(index,index+size).map(t=>`<div class="lineinfo">${t}</div>`).join("")+
+      `<div class="between">${index?btn("‹ Prev",()=>pages(title,rows,index-size)):""}<small>${index+1}–${Math.min(index+size,rows.length)} / ${rows.length}</small>${index+size<rows.length?btn("Next ›",()=>pages(title,rows,index+size)):""}</div>`);
+  }
+  function settings(){
+    const win=popup("Run settings",'<div class="opts">'+shipControls(s)+'</div>');
+    win.querySelectorAll("[data-setting]").forEach(el=>el.onchange=()=>api.setting(el.dataset.setting,el.value));
+  }
+  function route(){
+    const list=stops.map((r,i)=>`<div class="between"><span>${i+1} · ${esc(r.name)}<small>+${r.loadScu} / −${r.unloadScu} SCU</small></span>${btn("I'm here",()=>api.arrive(r.name))}</div>`);
+    pages("Planned stops",list.length?list:["No stops planned"]);
+  }
+  const stops=s?routeFor(s):[],first=stops[0],scan=screen.name==="contract",loading=screen.name==="load";
+  const work=loading?activeVisit(s,stops,location,screen.pickupChoice):null;
+  const sessions=state.data.sessions.filter(r=>r.status==="active");
+  function manual(){
+    const form=classic.querySelector("#contract-form");
+    const fields=[["pickupLocation","Default pickup"],["contractName","Contract"],["rewardAuec","Reward"]];
+    const lines=[...form.querySelectorAll(".cargo-line-editor")];
+    const edits=new Map();
+    function show(i){
+      const src=i<0?form:lines[i];
+      const review=()=>{
+        for(const [el,input] of edits)el.value=input.value;
+        const draft=api.draft(),errors=api.validate(draft);
+        if(errors.length){win.querySelector("output").textContent=errors[0];return}
+        screen.preset=draft;api.paint();
+      };
+      const win=popup(i<0?"Contract":"Cargo "+(i+1)+" / "+lines.length,
+        '<div class="opts editor"></div><output></output><div class="between">'+
+        btn("Full editor",()=>{for(const [el,input] of edits)el.value=input.value;old()})+
+        (i>=0?btn("‹ Back",()=>show(i-1)):"")+
+        (i+1<lines.length?btn("Next ›",()=>show(i+1)):"")+btn("Review",review,"hot")+"</div>");
+      for(const [name,title] of i<0?fields:[["itemPickup","Pickup override"],["itemDropoffLocation","Destination"],["itemCommodity","Cargo"],["itemQuantityScu","SCU"],["boxLimit","Max crate"]]){
+        const el=src.querySelector('[name="'+name+'"]');
+        if(!el||el.type==="hidden")continue;
+        const input=edits.get(el)||el.cloneNode(true);
+        if(!edits.has(el))input.value=el.value;
+        edits.set(el,input);
+        const label=document.createElement("label");
+        label.append(title,input);win.querySelector(".editor").append(label);
+      }
+    }
+    show(-1);
+  }
+  const link=()=>{q("dialog")?.close();openLink()};
+  function tools(){
+    const win=popup("Flight tools",'<div class="opts">'+[
+      btn("Classic view",old),...(classic.querySelector("[data-depart]")?[btn(s.departure?"Cancel timer":"Start flight timer",()=>click("[data-depart]"))]:[]),btn("Link / delay",link),
+      btn("Backup & import",()=>{win.close();app.querySelector("#hd-menu").showModal()}),
+      ...(s?[btn("Ship settings",settings),btn("Contracts",contracts),btn("Change start",start)]:[]),
+      ...(s&&!scan&&!loading?[btn("Crew",()=>{win.close();click("[data-crew]")}),btn("Optimize",b=>api.optimize(s,b))]:[]),
+      ...(api.research?[btn("Samples",()=>{win.close();api.research()})]:[])
+    ].join("")+'</div>');
+  }
+  function start(){
+    const win=popup("Start location",'<select><option value="">Automatic</option>'+state.catalogs.locationOptions.map(n=>`<option ${n===s.startLocation?"selected":""}>${esc(n)}</option>`).join("")+'</select>');
+    win.querySelector("select").onchange=e=>api.start(s.id,e.target.value);
+  }
+  function contracts(){
+    pages("Contracts",s.contracts.length?s.contracts.map((c,i)=>`<div class="between"><span>${esc(c.contractName||"Contract "+(i+1))}<small>${c.quantityScu} SCU · ${esc(c.status)}</small></span>${btn("Edit",()=>api.navigate("contract",s.id,c.id))}</div>`):["No contracts yet"]);
+  }
+  function row(title,sub,amount,fn,color=""){
+    return btn(`<span>${esc(title)}<small>${esc(sub)}</small></span><em class="${color}">${esc(amount)} ›</em>`,fn,"entry");
+  }
+  function list(rows,limit=3){
+    const count=Math.max(1,Math.ceil(rows.length/limit));page=Math.min(page,count-1);
+    const step=n=>{page=(page+n+count)%count;api.paint()};
+    return rows.slice(page*limit,(page+1)*limit).join("")+(count>1?`<div class="between">${btn("‹",()=>step(-1))}<b>${page+1} / ${count}</b>${btn("›",()=>step(1))}</div>`:"");
+  }
+  const top=s?esc(s.ship||"Manual zones"):"Cargo operations";
+  let model=s,plan=s?.ship?(work?localPlan(s,stops,work):planHold(s,stops)):null;
+  let title="Flight plan",body="",foot="",legend="",left="Cargo grid",status="Overview";
+  const home=()=>api.navigate("home");
+  const locationList=[...new Set(stops.map(r=>r.name))];
+  const places=()=>pages("Already on this route",locationList.length?locationList.map((n,i)=>esc((i+1)+" · "+n)):["No stops yet"]);
+  const scanner=()=>go("contract");
+  const capture=()=>btn("Capture now",captureNow,"hot","data-shoot");
+  const timer=()=>btn("Link",link,"","data-delay-label");
+  const arrived=()=>api.arrive(first.name);
+  const narrow=innerHeight<530||innerWidth<600;
+  if(!s){
+    left="HaulDeck";title="Active runs";status="Ready";
+    body=list(sessions.map(r=>row(r.name,r.ship||"Manual zones",r.contracts.length+" contracts",()=>api.navigate("dashboard",r.id))),narrow?2:4)||"<h2>Start your first run</h2>";
+    legend=btn("Explore Ironclad",()=>click("[data-demo]"));
+    foot=btn("All runs",old)+btn("Tools",tools)+btn("New run +",()=>click('[data-action="new-session"]'),"hot");
+  }else if(scan){
+    status="Scanner";title="Contract scanner";left="Grid preview";
+    const draft=api.draft(),valid=!api.validate(draft).length;
+    const panel=classic.querySelector(".capture");
+    const inspect=()=>{
+      const win=popup("Contract scanner",'<div class="scanbox"></div>');
+      win.querySelector(".scanbox").append(panel);
+      win.onclose=()=>{if(root.isConnected){classic.querySelector("main").append(panel);win.onclose=null}};
+    };
+    legend=btn("Route · "+locationList.length,places)+timer();
+    const skip=()=>{api.clear();scanner()};
+    if(valid){
+      const {candidate,contract}=api.candidate(s,draft);
+      model=candidate;
+      const after=routeFor(model),check=assess(model,after,new Set(contract.items.map(i=>i.id)));
+      plan=check.grid|| (model.ship?planHold(model,after):null);
+      const hits=new Set(contract.items.flatMap(i=>[i.pickupLocation||contract.pickupLocation,i.dropoffLocation]).filter(n=>locationList.includes(n)));
+      const warn=check.missing||check.hard||check.incomplete||check.blocked||check.split||!s.ship;
+      title=screen.scanSnapshot?"Scan · Check values":"Contract preview";
+      status="Review";
+      const info=()=>pages("Fit & route",[
+        esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
+        esc("Shared stops · "+([...hits].join(", ")||"None")),
+        esc("New stops · "+([...new Set(after.map(v=>v.name))].filter(n=>!locationList.includes(n)).join(", ")||"None")),
+        "Peak "+Math.max(0,...after.map(v=>v.onboardAfterScu))+" SCU · Estimated sizes. Confirm the accepted quantities."
+      ]);
+      body=`<div><small>${contract.quantityScu} SCU · ${esc(contract.rewardAuec||"—")} aUEC</small><strong>${esc(contract.contractName||contract.pickupLocation)}</strong></div>`+
+        list(contract.items.map(i=>row(i.commodity,(i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation,i.quantityScu+" SCU",()=>popup(i.commodity,esc((i.pickupLocation||contract.pickupLocation)+" → "+i.dropoffLocation+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+btn("Edit",manual)))),narrow?1:2)+
+        btn(esc(check.status)+" · "+hits.size+" shared stops",info,warn?"amber":"mint")+
+        (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
+      const save=()=>api.save(s.id,screen.contractId);
+      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
+    }else{
+      const names=locationList.map(n=>row(n,"Already planned",stops.filter(v=>v.name===n).length+"×",places));
+      body='<small>Already on route · '+locationList.length+' locations</small>'+ (list(names,narrow?2:3)||'<h2>Capture one offer</h2>')+
+        '<small data-read>Paste an image or choose a screenshot</small>'+btn("Choose image / Review",inspect);
+      foot=btn("Back",()=>go("dashboard"))+btn("Manual",manual)+btn("Skip",skip)+capture();
+      const sync=()=>{
+        if(!root.isConnected)return observer.disconnect();
+        const msg=panel.querySelector("p[role=status]").textContent;
+        if(msg)q("[data-read]").textContent=msg;
+        if(panel.querySelector(".suggestions").childElementCount&&!q("dialog").open)inspect();
+      };
+      const observer=new MutationObserver(sync);observer.observe(panel,{subtree:true,childList:true});
+      queueMicrotask(sync);
+    }
+  }else if(loading){
+    title="I'm here · "+esc(location);status=work.phase;
+    const back=btn("Route",()=>go("dashboard"));
+    const undo=state.undo?btn("Undo",()=>click('[data-action="undo-progress"]')):"";
+    const label=i=>{
+      const zone=s.zones.find(z=>z.destination===i.dropoffLocation);
+      return (zone?"#"+(zone.sortOrder+1)+" · ":"")+i.commodity;
+    };
+    const rows=cargo(s).filter(i=>work.phase==="unload"?work.unloadIds.has(i.id):work.loads.has(i.id));
+    if(work.phase==="load"){
+      const names=work.queue.map((c,i)=>(i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+c.quantityScu+" SCU");
+      const pick=id=>{state.screen.pickupChoice=id;api.paint()};
+      const risks=work.physical?.risks.get(work.contract);
+      const switcher=()=>pages("Choose load order",work.queue.map((c,i)=>btn(esc(names[i]),()=>pick(c.id))).concat(work.conflicts.length?["Separate loads · "+esc(work.conflicts.join(", "))]:[btn("Load all at once",()=>pick("*"))]));
+      const seq=work.physical?.sequence.filter(b=>work.loads.has(b.id))||[];
+      const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
+      rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
+      body='<div><small>Load · '+work.loadScu+' SCU</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
+        (work.remaining>1?btn("Switch · "+work.remaining+(work.conflicts.length?" · Separate loads":" · Combine available"),switcher):"")+
+        list(rows.map(i=>row(label(i),"→ "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order)),narrow?1:2)+
+        (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':work.conflicts.length?'<small class="amber">Shared goods · '+esc(work.conflicts.join(", "))+'</small>':"");
+      const done=()=>click('[data-action="load-contract"]');
+      foot=back+undo+btn("Order",order)+btn("Done · "+work.loadScu,()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+    }else if(work.phase==="unload"){
+      body=list(rows.map(i=>row(label(i),"Unload · "+location,(i.loadedScu-i.unloadedScu)+" SCU",()=>popup("Confirm unload",esc(i.commodity+" · "+(i.loadedScu-i.unloadedScu)+" SCU ")+btn("Unloaded",()=>api.unload(i),"hot")))),narrow?2:4);
+      foot=back+undo+btn("Freight details",old);
+    }else{
+      body=work.phase==="blocked"?"<h2>No accessible space</h2>":"<h2>Stop complete</h2>";
+      foot=back+undo+btn("Continue",()=>go("dashboard"),"hot");
+    }
+  }else{
+    title="Route · "+stops.length+" stops";
+    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn("I'm here",()=>api.arrive(v.name))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))))),narrow?2:4)||
+      "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
+    body+=btn("Contracts · "+s.contracts.length,contracts);
+    foot=btn("Ship",settings)+btn("Scanner",scanner)+capture()+(first?btn("I'm here",arrived,"hot"):"");
+  }
+  const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;
+  const repaint=()=>q(".visual").innerHTML=visual();
+  if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",old);
+  const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.beam;
+  root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",liveInfo,"mint","data-live")}${btn("Tools",tools)}</header>
+  <div class="strip"><div><small>Location</small><strong data-loc>${esc(location||s?.startLocation||"—")}</strong></div><div><small>Operation</small><strong class="amber" data-status>${esc(status)}</strong></div><div><small>On board · SCU</small><strong>${s?aboard(s)+" / "+(s.shipCapacityScu||"—"):"—"}</strong></div><div class="wide"><small>${esc(first?.statusLabel||"Next stop")}</small><strong data-next>${esc(first?.name||"—")}</strong></div></div>
+  <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${visual()}</div><div class="legend">${legend}</div></div>
+  <div class="pane"><div class="bar">02 / ${title}</div><div class="readout">${body}</div><div></div></div></div><footer>${foot}</footer><dialog class="hd-pop"></dialog>`;
+  function liveInfo(){
+    const t=telemetry();
+    const rows=api.signals();
+    popup("HaulDeck Link",rows.map(r=>'<div class="lineinfo">'+esc(r)+'</div>').join("")+'<div class="opts">'+btn("Link / delay",link)+(s&&!scan&&!loading?Array.from(classic.querySelectorAll("#telemetry button")).map(b=>btn(esc(b.textContent),()=>{q("dialog").close();b.click()})).join(""):"")+"</div>");
+  }
+  refreshLive=()=>{
+    if(!root.isConnected)return;
+    const t=telemetry();
+    q("[data-live]").textContent=t?t.ship?"● Live · Ship":"● Live · Actor":captureState.connected?"● Link":"Link";
+    q("[data-loc]").textContent=t?.location?"● "+t.location:location||s?.startLocation||"—";
+    const next=q("[data-next]");
+    if(next)next.textContent=t?.destination?api.quantum(t,first):first?.name||"—";
+    const delay=q("[data-delay-label]");
+    if(delay)delay.textContent=(captureState.local?"Local":"Link")+" · "+(captureState.delay||0)+"s";
+    const shot=q("[data-shoot]");
+    if(shot){
+      shot.textContent=captureState.pending?"Capturing…":captureState.message?.includes("cancel")?"Cancel · "+captureState.message.split(" · ")[1]:"Capture now";
+      shot.disabled=captureState.pending;
+      if(captureState.message&&!captureState.pending&&!captureState.message.includes("cancel"))q("[data-status]").textContent=captureState.message;
+    }
+  };
+  refreshLive();
+}

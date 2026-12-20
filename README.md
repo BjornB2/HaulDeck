@@ -2,15 +2,15 @@
 
 HaulDeck is an offline-first cargo run organizer for Star Citizen hauling contracts. It helps you combine multiple hauling contracts into one practical run while keeping destinations, ship zones, loading steps, and unloading steps clear.
 
-The app is intended as a personal in-game companion. Use the web edition or the packaged desktop app. Local runs need no account or cloud service.
+The app is intended as a personal in-game companion. Open the web app in your browser. Only the optional Link helper runs on the game PC. Local runs need no account or cloud service.
 
 Live app: [https://bjornb2.github.io/HaulDeck/](https://bjornb2.github.io/HaulDeck/)
 
 > Unofficial fan tool. HaulDeck is not affiliated with Cloud Imperium Games, Roberts Space Industries, or Star Citizen.
 
-## HaulDeck 2.2.3 for Star Citizen Alpha 5.0
+## HaulDeck 2.3.0 for Star Citizen Alpha 5.0
 
-[Windows helper 2.2.3](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.3/HaulDeck-Link-Windows-x64.exe) · [Desktop apps](https://github.com/BjornB2/HaulDeck/releases/latest) · [Link setup](companion/README.md) · [Desktop builds](desktop/README.md) · [Ship sources and limitations](docs/ships.md)
+[Windows helper 2.3.0](https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.0/HaulDeck-Link-Windows-x64.exe) · [Link setup](companion/README.md) · [Ship sources and limitations](docs/ships.md)
 
 Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to use automatic sections or keep Custom for manual zones. Inspect the 3D grid, rotate it, switch to a top view or filter by layer. Expand a stack to see the proposed box sizes and coordinates. The map covers cargo aboard and consecutive pickups before the next unload. Unload before loading at a mixed stop. The planner uses estimated crate sizes up to the selected maximum and recalculates as cargo changes.
 
@@ -26,7 +26,7 @@ Start with **Explore a sample Ironclad run**. Select **Ship** on a new run to us
 - Add missing locations with a system or add commodities directly in the form. Changes stay on this browser. The catalog does not claim complete Nyx I coverage.
 - Record faction and guild rank under Contract board. A line can override the default pickup.
 - When multiple contracts have cargo aboard for the current stop, confirm one freight elevator hand-in. Adjust accepted amounts first. Zero keeps rejected cargo aboard. Undo restores the previous progress.
-- Start Link before or after the game. Pair your own display using the LAN address and six-digit code shown in the helper. Close Link’s dialog and open a run. Use **Capture now** beside **Add contract** or in the contract scanner. Optional HaulDeck Link can read the tracked contract, ship and location on Windows. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
+- Start Link before or after the game. On the game PC the browser looks for Link automatically with a default three-second capture delay. On a second device pair your own display using the LAN address and six-digit code shown in the helper. Close Link’s dialog and open a run. Use **Capture now** beside **Add contract** or in the contract scanner. Optional HaulDeck Link can read the tracked contract, ship and location on Windows. The [RSI telemetry service](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) uses local gRPC. Do not enter a game passphrase in the web app.
 
 Run `node --test` with Node 22.18 or newer. See the [compatibility inventory](docs/compatibility.md).
 

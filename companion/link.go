@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -42,7 +43,7 @@ func field(p []byte, path ...protowire.Number) []byte {
 				switch t {
 				case protowire.BytesType:
 					match, _ = protowire.ConsumeBytes(p)
-				case protowire.VarintType:
+				case protowire.Fixed32Type, protowire.Fixed64Type, protowire.VarintType:
 					match = p[:nbytes]
 				}
 			}
@@ -52,12 +53,61 @@ func field(p []byte, path ...protowire.Number) []byte {
 	}
 	return p
 }
-func telemetry(frame []byte) string {
+
+type tracker struct {
+	revision uint64
+	details  []byte
+}
+
+func number(p []byte, path ...protowire.Number) uint64 {
+	n, _ := protowire.ConsumeVarint(field(p, path...))
+	return n
+}
+func telemetry(frame []byte) string { return new(tracker).read(frame) }
+func (t *tracker) read(frame []byte) string {
 	state := field(frame, 6, 2)
-	c := field(state, 7, 2)
-	done, _ := protowire.ConsumeVarint(field(c, 5))
-	total, _ := protowire.ConsumeVarint(field(c, 6))
-	data, _ := json.Marshal(map[string]any{"type": "telemetry", "remoteCapture": true, "ship": string(field(frame, 3, 2, 1)), "location": string(field(state, 6, 1, 2)), "title": string(field(c, 2)), "issuer": string(field(c, 3)), "objective": string(field(c, 4, 1)), "done": done, "total": total})
+	tracked := field(state, 7)
+	rev := number(tracked, 1)
+	if tracked == nil || t.revision != rev {
+		*t = tracker{revision: rev}
+	}
+	if c := field(tracked, 2); c != nil {
+		t.details = append([]byte(nil), c...)
+	}
+	c := t.details
+	vehicle := field(frame, 3, 2)
+	qt := field(vehicle, 13)
+	var locations []string
+	for p := field(state, 6); len(p) > 0; {
+		n, typ, k := protowire.ConsumeTag(p)
+		if k < 0 {
+			break
+		}
+		p = p[k:]
+		count := protowire.ConsumeFieldValue(n, typ, p)
+		if count < 0 {
+			break
+		}
+		if n == 1 && typ == protowire.BytesType {
+			entry, _ := protowire.ConsumeBytes(p)
+			locations = append(locations, string(field(entry, 2)))
+		}
+		p = p[count:]
+	}
+	report := map[string]any{"type": "telemetry", "remoteCapture": true, "ship": string(field(vehicle, 1)), "location": string(field(state, 6, 1, 2)), "locations": locations, "title": string(field(c, 2)), "issuer": string(field(c, 3)), "objective": string(field(c, 4, 1)), "done": number(c, 5), "total": number(c, 6), "deadline": number(c, 7), "destination": string(field(qt, 4, 2))}
+	if n, k := protowire.ConsumeFixed32(field(qt, 5)); k > 0 {
+		v := math.Float32frombits(n)
+		if v >= 0 && v < 1e8 {
+			report["eta"] = math.Round(float64(v))
+		}
+	}
+	if n, k := protowire.ConsumeFixed64(field(qt, 6)); k > 0 {
+		v := math.Float64frombits(n)
+		if v >= 0 && v < 1e20 {
+			report["km"] = math.Round(v / 1000)
+		}
+	}
+	data, _ := json.Marshal(report)
 	return string(data)
 }
 func monitor(parent context.Context, pass string) error {
@@ -76,12 +126,13 @@ func monitor(parent context.Context, pass string) error {
 	}
 	stream.CloseSend()
 	defer latest.Store("")
+	var cache tracker
 	for {
 		msg := new(emptypb.Empty)
 		if err := stream.RecvMsg(msg); err != nil {
 			return err
 		}
-		latest.Store(telemetry(msg.ProtoReflect().GetUnknown()))
+		latest.Store(cache.read(msg.ProtoReflect().GetUnknown()))
 	}
 }
 

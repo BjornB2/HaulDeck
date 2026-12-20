@@ -3,7 +3,7 @@ let worker;
 
 export function readContract(text, catalog) {
   // OCR often doubles the round zero or reads a trailing 5 as S.
-  text=text.replace(/\bS(\d)DC[O0]{1,2}(S5?|\d)\b/gi,(_,site,last)=>"S"+site+"DC0"+(last.startsWith("S")?"5":last));
+  text=text.replace(/\blcarus\b/gi,"Icarus").replace(/\bS(\d)DC[O0]{1,2}(S5?|\d)\b/gi,(_,site,last)=>"S"+site+"DC0"+(last.startsWith("S")?"5":last));
   const clean = value => value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const contains = (line,value) => clean(value) && (" "+clean(line)+" ").includes(" "+clean(value)+" ");
   const locationsIn = line => catalog.locations.filter(row => contains(line,row.name) || contains(line,row.name.replace(/^[A-Z]{3}-L\d+\s+/,"")) || row.aliases.some(alias=>contains(line,alias))).map(row=>row.name);
@@ -172,7 +172,7 @@ async function scanBoard(img,engine,job,catalog){
   };
   const objectives=await region(.64,.28,.28,.45);
   if(!/primary\s+objectives/i.test(objectives)||!/(collect|deliver|pick\s*up)/i.test(objectives))return;
-  const details=await region(.35,.27,.25,.23);
+  const details=await region(.35,.27,.25,.36);
   const reward=await region(.68,.16,.245,.09);
   const heading=await region(.35,.17,.30,.07,"7");
   const board={objectives,details,reward,heading};
@@ -184,7 +184,10 @@ async function scanBoard(img,engine,job,catalog){
     if(counts(retry).every((n,i)=>n===before[i])){
       const second=objectiveDraft({...board,objectives:retry},catalog);
       if(second&&(!first||second.review.length<first.review.length)){
-        board.objectives=retry;
+        // Do not replace good counters when only a location needs repair.
+        const firstBlocks=deliveryBlocks(objectives);
+        board.objectives=deliveryBlocks(retry).map((block,i)=>
+          firstBlocks[i] && objectiveDraft({objectives:firstBlocks[i]},catalog)?firstBlocks[i]:block).join("\n");
       }else if(!first&&!second){
         const blocks=deliveryBlocks(objectives),other=deliveryBlocks(retry);
         if(blocks.length&&blocks.length===other.length){
@@ -274,7 +277,7 @@ export function capturePanel() {
   </aside>`;
 }
 
-async function startWorker() {
+export async function startWorker() {
   const {default:Tesseract} = await import("../public/ocr/tesseract.esm.min.js");
   const base = new URL("../public/ocr/",import.meta.url).href;
   const w = await Tesseract.createWorker("eng",1,{

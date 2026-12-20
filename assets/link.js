@@ -1,7 +1,19 @@
-let dialog,sendCapture;
+let dialog,sendCapture,delayTimer,refresh;
 export const captureState={pending:false,message:"",connected:false};
 export function captureNow(){
+  if(delayTimer){clearInterval(delayTimer);delayTimer=null;refresh("Cancelled");return}
   if(captureState.pending)return;
+  if(sendCapture && captureState.delay){
+    const until=Date.now()+captureState.delay*1000;
+    const run=sendCapture;
+    const tick=()=>{
+      const seconds=Math.ceil((until-Date.now())/1000);
+      if(seconds>0){refresh("Switch to Star Citizen · "+seconds+"s · click again to cancel");return}
+      clearInterval(delayTimer);delayTimer=null;
+      if(sendCapture===run)run();
+    };
+    delayTimer=setInterval(tick,200);tick();return;
+  }
   if(sendCapture)return sendCapture();
   if(!captureState.connected)openLink();
 }
@@ -32,8 +44,9 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       <div><p class="eyebrow">Game PC / Local network</p><h2 id="link-heading">HaulDeck Link</h2></div>
       <button class="secondary compact-button" data-close>Close</button>
     </div>
-    <div data-pair>
-      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.2.3/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.2.3 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
+    <label>Capture delay<select data-delay><option value="0">Immediate</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
+    <div data-pair><button data-local>Find helper on this PC</button>
+      <p>Start <a href="https://github.com/BjornB2/HaulDeck/releases/download/link-v2.3.0/HaulDeck-Link-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Link 2.3.0 for Windows</a> on your game PC. You can start Star Citizen later. Use a trusted LAN.</p>
       <form data-connect>
         <label>Game PC address<input data-ip required placeholder="192.168.1.20" autocomplete="off" maxlength="15"></label>
         <label>Six-digit code<input data-pin required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code"></label>
@@ -65,6 +78,18 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     captureState.message=message;
     onCapture();
   }
+  refresh=report;
+  const setDelay=local=>{
+    captureState.local=local;
+    let delay=local?3:0;
+    try{delay=Number(localStorage.getItem("hd-delay-"+local)??delay)}catch{}
+    el("delay").value=captureState.delay=[0,3,5,10].includes(delay)?delay:0;
+  };
+  setDelay(false);
+  el("delay").onchange=()=>{
+    captureState.delay=+el("delay").value;
+    try{localStorage.setItem("hd-delay-"+captureState.local,el("delay").value)}catch{}
+  };
   function resetCapture(){
     clearTimeout(captureTimeout);
     captureState.pending=false;
@@ -79,6 +104,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     }
   };
   function end(message) {
+    clearInterval(delayTimer);delayTimer=null;
     const peer=active;
     active=null;
     resetCapture();
@@ -113,17 +139,17 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   el("popup-note").hidden=!preferWindow;
   el("connect").onsubmit=e=>{e.preventDefault();connect(true,preferWindow||!el("blocked").hidden)};
   el("window").onclick=()=>{if(el("connect").reportValidity())connect(true,true)};
-  async function connect(lan,useWindow=false){
+  async function connect(lan,useWindow=false,local=false){
     if(active) return;
     el("blocked").hidden=true;
     el("popup-note").hidden=!preferWindow;
     el("join").textContent="Connect";
     let peer;
-    const pin=el("pin").value;
+    const pin=local?"local!":el("pin").value;
     try {
-      const ip=el("ip").value.trim();
+      const ip=local?"127.0.0.1":el("ip").value.trim();
       const octets=ip.split(".");
-      if(lan && !(octets.length===4 && octets.every(n=>String(Number(n))===n&&Number.isInteger(+n)&&+n>=0&&+n<=255) &&
+      if(lan && !local && !(octets.length===4 && octets.every(n=>String(Number(n))===n&&Number.isInteger(+n)&&+n>=0&&+n<=255) &&
         (octets[0]==="10"||ip.startsWith("192.168.")||(octets[0]==="172"&&+octets[1]>=16&&+octets[1]<=31))))
         return show("Enter the private IPv4 address shown by Link.");
       const address="http://"+ip+":48261";
@@ -133,7 +159,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
       el("stop").hidden=false;
       el("join").disabled=true;
       show(lan?"Connecting to "+ip+"…":"Creating a private answer…");
-      timeout=setTimeout(()=>{if(active===peer)end("Connection timed out. Check the address and Windows firewall.")},25000);
+      timeout=setTimeout(()=>{if(active===peer)end("Connection timed out. Check the address and Windows firewall.")},local?5500:25000);
       peer.onconnectionstatechange=()=>{
         if (peer===active && ["disconnected","failed","closed"].includes(peer.connectionState))
           end("Connection lost. Check the local network and reconnect.");
@@ -167,7 +193,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
         }else{
           release();
           captureState.connected=true;
-          report("Use Link 2.2.3 and six-digit pairing to capture from this device.");
+          report("Use Link 2.3.0 and six-digit pairing to capture from this device.");
           el("help").hidden=true;
           show("Connected · Manual pairing");
         }
@@ -180,7 +206,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           report("Capturing Star Citizen…",true);
           captureTimeout=setTimeout(()=>{
             resetCapture();
-            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.2.3 on the game PC and reconnect.");
+            if(peer===active)report(advertised?"Capture timed out. Check the game PC.":"No capture response. Start Link 2.3.0 on the game PC and reconnect.");
           },20000);
         };
         channel.onclose=()=>{if(peer===active)end("Sender disconnected.")};
@@ -196,7 +222,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
                 // a status message omits the optional capability flag.
                 advertised ||= frame.remoteCapture===true;
                 if(!captureState.connected){
-                  sendCapture=request;
+                  setDelay(local);sendCapture=request;
                   captureState.connected=true;
                   report();
                 }
@@ -204,7 +230,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
                 el("pair").hidden=true;
                 el("help").hidden=false;
                 el("pin").value="";
-                try{localStorage.setItem("link-ip",ip)}catch{}
+                if(!local)try{localStorage.setItem("link-ip",ip)}catch{}
               }
               if(lan && frame.type==="captureError"){
                 resetCapture();
@@ -260,7 +286,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
           return;
         }
         const desktop=location.protocol==="hauldeck:";
-        const response=await fetch(desktop?"/link/"+ip:address+"/offer",{
+        const response=await fetch(desktop?(local?"/local-link":"/link/"+ip):address+"/offer",{
           method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:description.type,sdp:description.sdp}),
           credentials:"omit",redirect:"error",signal:AbortSignal.timeout(15000)
         });
@@ -286,6 +312,7 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
     } catch {
       if(peer&&peer!==active)return;
       if(useWindow)return end("Could not start local pairing. Check your browser’s pop-up and WebRTC settings.");
+      if(local)return end("No local Link 2.3 detected. Start the helper or pair via LAN.");
       if(lan){
         el("window").hidden=location.protocol==="hauldeck:";
         end("Could not reach Link. Check the LAN address and firewall."+(el("window").hidden?"":" Allow local network access or try the local window."));
@@ -305,4 +332,6 @@ export function initLink({onImage,onTelemetry,onCapture=()=>{}}) {
   }
   window.addEventListener("hashchange",receiveFragment);
   receiveFragment();
+  el("local").onclick=()=>connect(true,false,true);
+  if(!dialog.open && (location.protocol==="hauldeck:"||location.origin==="https://bjornb2.github.io"))connect(true,false,true);
 }
