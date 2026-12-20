@@ -464,3 +464,43 @@ test("Ironclad spreads three small stacks along the same outer wall",()=>{
     assert.equal(Math.max(...stack.map(b=>b.x+b.w)),bay.w);
   }
 });
+
+import {maxCrate,effectiveBeam} from "../assets/hold.js";
+import {shipControls} from "../assets/map.js";
+test("400i previews later pickups, empty arrival and oversized freight without advancing",()=>{
+  const s=run("Origin 400i",[8,16]);
+  s.contracts[0].items[1].pickupLocation="Stop 0";
+  const route=[
+    {name:"Hub",loadScu:8,loads:[{id:"line0",amount:8}]},
+    {name:"Stop 0",unloadScu:8,loadScu:16,loads:[{id:"line1",amount:16}]},
+    {name:"Stop 1",unloadScu:16,loads:[]}
+  ];
+  const before=structuredClone(s);
+  assert.equal(effectiveBeam(s),"Handheld");
+  assert.doesNotMatch(shipControls(s),/Ship tractor/);
+  assert.equal(maxCrate(s.ship),24);
+  const check=assess(s,route,new Set(),true);
+  assert.equal(check.incomplete,false);
+  assert.deepEqual(check.frames.map(f=>f.boxes.reduce((n,b)=>n+b.size,0)),[8,16,0]);
+  for(const frame of check.frames)assert.match(draw(frame,s,"3D",-1,0),/<svg/);
+  assert.deepEqual(s,before);
+  s.contracts[0].items[1].quantityScu=32;
+  route[1].loadScu=route[1].loads[0].amount=route[2].unloadScu=32;
+  const fail=assess(s,route,new Set(),true);
+  assert.equal(fail.failedIndex,1);
+  assert.equal(fail.oversized,32);
+});
+
+test("shared goods going to different destinations block combined loading and switching back is reversible",()=>{
+  const s=run("Drake Ironclad",[8,16]);
+  const b=s.contracts[0].items.pop();
+  s.contracts.push({id:"second",pickupLocation:"Hub",items:[b]});
+  const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  assert.equal(activeVisit(s,stops,"Hub","*").combined,false);
+  assert.equal(loadContract(s,stops,"Hub","*","*"),null);
+  b.commodity="Scrap";
+  const before=structuredClone(s);
+  assert.equal(activeVisit(s,stops,"Hub","*").combined,true);
+  assert.equal(activeVisit(s,stops,"Hub","").combined,false);
+  assert.deepEqual(s,before);
+});

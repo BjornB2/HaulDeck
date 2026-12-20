@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=92";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=97";
 
 // A pin selects a destination, never the point of departure.
 export function routeOrigin(fallback,live,visiting){
@@ -119,8 +119,8 @@ export function activeVisit(s,stops,location,choice=""){
   const physical=s.ship?loadingOrder(s,planHold(s,stops,priority),planned):null;
   const queue=physical?.contracts??planned;
   const owners=new Map(),overlap=new Map();
-  for(const c of queue)for(const item of c.items){
-    if(!work.loads.has(item.id))continue;
+  for(const c of s.contracts)for(const item of c.items){
+    if((item.pickupLocation||c.pickupLocation)!==location||item.loadedScu>=item.quantityScu)continue;
     const name=item.commodity.trim().replace(/\s+/g," ");
     const key=name.toLowerCase();
     if(owners.has(key)&&owners.get(key)!==c)overlap.set(key,name);

@@ -1,5 +1,5 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=95";
-import {fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=92";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=97";
+import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=97";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -7,8 +7,9 @@ const control=(s,key,label,list)=>`<label>${label}<select data-setting="${key}">
 export function shipControls(s) {
   return `<label>Ship<select data-setting="ship" ${s.ship&&aboard(s)?"disabled":""}>${shipOptions(s)}</select></label>
     ${s.ship?`<div class="hd-pair">${control(s,"spacing","Spacing",["Balanced","Comfort","Capacity"])}
-    ${control(s,"beam","Loading tool",["Ship tractor","Handheld","ATLS","External"])}</div>
+    ${control({...s,beam:effectiveBeam(s)},"beam","Loading tool",loadingTools(s.ship))}</div>
     ${control({...s,packing:fixedCrates(s)?"Largest first":"Flexible"},"packing","Crate sizing",["Largest first","Flexible"])}
+    <small>Grid max · ${maxCrate(s.ship)} SCU per crate</small>
     ${aboard(s)?"<small>Unload cargo before switching ships.</small>":""}`:""}
     ${control(s,"priority","Route priority",["Fewest stops","Fewest jumps","Fastest estimate"])}`;
 }

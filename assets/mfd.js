@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=94";
-import {draw,entryRotation,shipControls} from "./map.js?v=95";
-import {cargo,aboard,planHold} from "./hold.js?v=92";
-import {activeVisit,localPlan} from "./stop.js?v=95";
+import {predicted} from "./samples.js?v=97";
+import {draw,entryRotation,shipControls} from "./map.js?v=97";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=97";
+import {activeVisit,localPlan} from "./stop.js?v=97";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=92";
+import {assess} from "./assessment.js?v=97";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -62,7 +62,7 @@ export function stackList(session,plan,stops){
     const total=lines.reduce((n,i)=>n+i.quantityScu-i.unloadedScu,0);
     const next=stops.find(stop=>stop.loads?.some(l=>lines.some(i=>i.id===l.id)));
     const state=shown?"Bay "+(bayHint(session,plan,boxes)||[...new Set(boxes.map(b=>plan.bays[b.bay].label))].join(", ")):
-      next&&next!==stops[0]?"Later pickup · "+next.name:next&&plan.work?"Other load at "+next.name:"Outside current grid";
+      next&&next!==stops[0]?"Later pickup · "+next.name:next&&plan.work?"Other load at "+next.name:"Check placement";
     return [{zone,lines,shown,total,state}];
   });
 }
@@ -257,7 +257,12 @@ export function deck(api){
           api.paint();
         })).join("")+"</div>");
       const impact=stopImpact(stops,after,check.incomplete);
+      const pickups=after.flatMap((v,i)=>v.loads.some(l=>contract.items.some(item=>item.id===l.id))?[i+1]:[]);
+      const verdict=check.failedAt?"Stop "+(check.failedIndex+1)+" · "+check.status:
+        check.incomplete||!s.ship?check.status:"Whole run fits (est.)"+(check.split?" · Repeat pickup":"");
       const info=()=>pages("Fit & route",[
+        esc(verdict+(check.failedAt?" at "+check.failedAt:"")),
+        "Pickup stops · "+(pickups.join(", ")||"Unscheduled"),
         impact,
         estimate.label+" · "+estimate.breakdown,
         esc(check.status+" "+check.failedAt)+(check.close?" · Reduced spacing":""),
@@ -272,10 +277,10 @@ export function deck(api){
           return row(i.commodity,route,i.quantityScu+" SCU",()=>popup(i.commodity,
             esc(route+" · "+i.quantityScu+" SCU · max "+i.boxLimit+" SCU")+"<p>"+line.label+" · "+line.breakdown+"</p>"+btn("Edit",manual)));
         }),narrow?1:2)+
-        btn(esc(check.status)+"<br>"+impact,info,warn?"amber":"mint")+
+        btn(esc(verdict)+"<br>"+impact,info,warn?"amber":"mint")+
         (screen.scanSnapshot&&panel.querySelector("img")?btn('<img class="thumb" src="'+esc(panel.querySelector("img").src)+'"> '+(screen.warning?"Verify OCR":"View scan"),inspect):"");
       const save=()=>api.save(s.id,screen.contractId);
-      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(check.status+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
+      foot=btn("Skip",skip)+btn("Edit",manual)+btn("Route",places)+btn(screen.contractId?"Save changes":"Add to plan",()=>screen.limitUnknown?chooseLimit():warn||screen.warning?popup("Review before saving",esc(verdict+(check.failedAt?" at "+check.failedAt:check.hard?" · "+check.status:"")+" · "+(screen.warning||"Check route and reach in-game."))+'<br>'+btn("Save anyway",save,"hot")):save(),"hot");
     }else{
       body='<div><small>New offer</small><strong>Open a contract in Star Citizen</strong></div>'+
         '<small data-read>Capture the offer, paste a screenshot or choose an image.</small>'+btn("Choose image / Review",inspect);
@@ -310,16 +315,26 @@ export function deck(api){
         const here=loads.reduce((n,r)=>n+(ids.has(r.id)?r.size??r.amount:0),0);
         return (i?"":"★ ")+(c.contractName||"Contract "+(s.contracts.indexOf(c)+1))+" · "+here+" SCU here";
       });
-      const pick=id=>{state.screen.pickupChoice=id;api.paint()};
+      const pick=id=>{
+        if(id==="*")screen.previousPickup=work.contract.id;
+        state.screen.pickupChoice=id;
+        api.paint();
+      };
       const risks=work.physical?.risks.get(work.contract);
-      const switcher=()=>pages("Load at "+location,work.queue.map((c,i)=>btn(esc(names[i]),()=>pick(c.id))).concat(work.conflicts.length?["Separate loads · "+esc(work.conflicts.join(", "))]:[btn("Load all at once",()=>pick("*"))]));
+      const switcher=()=>pages("Choose a contract · "+location,work.queue.map((c,i)=>btn(esc(names[i]),()=>pick(c.id))));
+      const controls=work.remaining<2?"":'<div class="load-options"><div class="between">'+
+        (work.combined?btn("Back to per contract",()=>pick(screen.previousPickup||"")):
+          btn("Choose contract ("+work.remaining+")",switcher)+(work.conflicts.length?"":btn("Load all "+work.remaining+" together",()=>pick("*"),"mint")))+
+        '</div><small class="'+(work.conflicts.length?"amber":"mint")+'">'+esc(work.conflicts.length?
+          "Load separately · Multiple contracts contain "+work.conflicts.join(", "):
+          "No shared goods · Check elevator space for "+work.stopScu+" SCU")+'</small></div>';
       const seq=work.physical?.sequence.filter(b=>work.loads.has(b.id))||[];
       const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>stackBadge(s.zones.find(z=>z.destination===b.name))+esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
       body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · Match stack numbers</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
-        (work.remaining>1?btn("Switch · "+work.remaining+(work.conflicts.length?" · Separate loads":" · Combine available"),switcher):"")+
+        controls+
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,work.loads.get(i.id)+" SCU",order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
-        (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':work.conflicts.length?'<small class="amber">Shared goods · '+esc(work.conflicts.join(", "))+'</small>':"");
+        (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
       foot=back+undo+btn("Load order",order)+btn("Done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
@@ -331,17 +346,35 @@ export function deck(api){
     }
   }else{
     title="Route · "+stops.length+" stops";
+    const report=s.ship&&stops.length?assess(s,stops,new Set(),true):null;
+    function preview(index,angle=0){
+      const stop=stops[index],frame=report.frames[index];
+      const problem=report.failedIndex>=0&&index>=report.failedIndex;
+      const message=problem?"Stop "+(report.failedIndex+1)+" · "+report.failedAt+" · "+report.status:
+        report.incomplete?"Route incomplete · Check remaining cargo":"Estimated fit · Whole run";
+      popup("After stop "+(index+1)+" / "+stops.length+" · "+stop.name,
+        '<small class="'+(problem||report.incomplete?"amber":"mint")+'">'+esc(message)+'</small>'+
+        (frame?'<div class="run-grid">'+draw(frame,s,mode,-1,(entryRotation(s)+angle)%4)+'</div><small>'+
+          (problem?"Partial grid":"Loaded "+stop.loadScu+" · Unloaded "+stop.unloadScu)+" · "+
+          frame.boxes.reduce((sum,b)=>sum+b.size,0)+" / "+s.shipCapacityScu+" SCU shown</small>":
+          "<p>Resolve the earlier loading problem to preview this stop.</p>")+
+        '<div class="between">'+(index?btn("‹ Previous",()=>preview(index-1,angle)):"")+
+        (frame?btn("Rotate ↻",()=>preview(index,(angle+1)%4)):"")+
+        (index+1<stops.length?btn("Next stop ›",()=>preview(index+1,angle)):"")+"</div>");
+    }
     const routeLimit=innerWidth<=innerHeight?(innerHeight<680?4:6):innerHeight<530?5:8;
-    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))),null,"entry route-stop")),routeLimit)||
+    body=list(stops.map((v,i)=>row((i+1)+" · "+v.name,"Load "+v.loadScu+" / Unload "+v.unloadScu+" SCU",Math.ceil(v.estimate/60)+" min",()=>popup(v.name,btn(esc(stopAction(v,telemetry()?.location,started)),()=>openStop(v))+(report?btn("Preview grid after stop",()=>preview(i)):"")+btn("Pin stop",()=>api.setting("pinnedStop",s.pinnedStop===v.name?"":v.name))),null,"entry route-stop")),routeLimit)||
       "<h2>"+(s.contracts.some(c=>c.status!=="delivered")?"Check capacity & route":"Ready for a contract")+"</h2>";
-    body+=btn("Contracts · "+s.contracts.length,contracts);
+    const verdict=report?.failedAt?"Issue at stop "+(report.failedIndex+1):report?.incomplete?"Incomplete route":"Run fits (est.)";
+    body+='<div class="between run-actions">'+btn("Contracts · "+s.contracts.length,contracts)+
+      (report?btn(verdict+" · Preview ›",()=>preview(Math.max(0,report.failedIndex)),report.incomplete?"amber":"mint"):"")+"</div>";
     foot=btn("Ship",settings)+btn("Add manually",()=>{scanner();app.querySelector("#deck [data-manual]")?.click()})+btn("Contract scanner",scanner,"hot")+(first?btn("Open stop",()=>openStop(first),"hot","data-arrive"):"");
   }
   const visual=()=>plan?draw(plan,model,mode,-1,(entryRotation(model)+rotation)%4):`<div class="welcome"><h2>${s?"Manual zones":"HAULDECK"}</h2>${s?btn("Choose ship",settings):"<small>Star Citizen · Freight operations</small>"}</div>`;
   const scanLayout=()=>'<div class="scan-layout '+(review?"review":"")+'"><div class="directory">'+directory+'</div><div class="scan-grid">'+visual()+'</div></div>';
   const repaint=()=>q(".visual").innerHTML=visual();
   if(!legend)legend=(plan?btn("Rotate ↻",()=>{rotation++;repaint()})+btn("3D / Deck",()=>{mode=mode==="3D"?"Deck":"3D";repaint()}):"")+btn("Details",details);
-  const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.beam;
+  const tag=plan?.missing?plan.missing+" SCU unplaced":plan?.blocked?"Access warning":plan?.hard?plan.hard+" SCU limited reach":s?.ship?effectiveBeam(s)+" · Grid max "+maxCrate(s.ship)+" SCU":"";
   root.innerHTML=`<header>${btn("/// HaulDeck",home,"logo")}<b class="wide">${top} // Freight operations</b>${btn("Link",link,"mint","data-live")}${btn("Tools",tools)}</header>
   <div class="strip"><div><small>Location</small><strong data-loc>${esc(location||s?.startLocation||"—")}</strong></div><div><small>Operation</small><strong class="amber" data-status>${esc(status)}</strong></div><div><small>On board · SCU</small><strong>${s?aboard(s)+" / "+(s.shipCapacityScu||"—"):"—"}</strong></div><div class="wide"><small>${esc(first?.statusLabel||"Next stop")}</small><strong data-next>${esc(first?.name||"—")}</strong></div></div>
   <div class="panels"><div class="pane"><div class="bar">01 / ${left}<span class="amber">${esc(tag||"")}</span></div><div class="visual">${scan?scanLayout():visual()}</div><div class="legend">${legend}</div></div>
@@ -366,13 +399,6 @@ export function deck(api){
       };
     };
     fit();
-  }
-  if(plan&&!scan){
-    const absent=stackList(model,plan,stops).filter(r=>!r.shown);
-    if(absent.length){
-      const detailButton=q(".legend button:last-child");
-      detailButton.textContent="Details · "+(absent.length===1?"#"+(absent[0].zone.sortOrder+1)+" off grid":absent.length+" off grid");
-    }
   }
   refreshLive=()=>{
     if(!root.isConnected)return;

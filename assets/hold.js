@@ -126,8 +126,14 @@ function wave(session, stops, first) {
     rank(a)-rank(b) || b.quantityScu-a.quantityScu);
 }
 
+export function maxCrate(ship){
+  return crates.find(([size,w,d,h])=>ships[ship]?.[1].some(([W,D,H,max=32])=>
+    size<=max && h<=H && ((w<=W && d<=D)||(d<=W && w<=D))))?.[0]??0;
+}
+export const loadingTools=ship=>ship==="Origin 400i"?["Handheld","ATLS","External"]:["Ship tractor","Handheld","ATLS","External"];
+export const effectiveBeam=s=>loadingTools(s.ship).includes(s.beam)?s.beam:loadingTools(s.ship)[0];
 export const fixedCrates=s=>s.packing==="Largest first" ||
-  (!s.packing && s.ship?.startsWith("Drake Ironclad"));
+  (!s.packing && (s.ship?.startsWith("Drake Ironclad") || s.ship==="Origin 400i"));
 
 // Predict the freight elevator inventory before considering any bay geometry.
 function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false, limit=Infinity) {
