@@ -1,4 +1,4 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=106";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=107";
 import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=106";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+

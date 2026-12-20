@@ -110,13 +110,34 @@ export function loadingOrder(s,plan,queue){
   return {contracts,lines,risks,ramp,sequence};
 }
 
+// Check the actual elevator sequence. A hidden contract cannot support this load.
+export function supportedLoad(plan,sequence){
+  const occupied=plan.bays.map(b=>Array(b.w*b.d*b.h));
+  const loaded=plan.boxes.filter(b=>b.phase==="loaded").sort((a,b)=>a.z-b.z);
+  for(const box of [...loaded,...sequence]){
+    const {w,d,h}=plan.bays[box.bay],cells=occupied[box.bay];
+    if(box.x<0||box.y<0||box.z<0||box.x+box.w>w||box.y+box.d>d||box.z+box.h>h)return false;
+    for(let y=box.y;y<box.y+box.d;y++)for(let x=box.x;x<box.x+box.w;x++){
+      const index=(box.z*d+y)*w+x;
+      if(box.z&&cells[index-w*d]!==box.name)return false;
+      for(let z=0;z<box.h;z++){
+        const cell=index+z*w*d;
+        if(cells[cell]!==undefined)return false;
+        cells[cell]=box.name;
+      }
+    }
+  }
+  return true;
+}
+
 // Compare the goods on this elevator trip, once per contract.
 export function activeVisit(s,stops,location,choice=""){
   const priority=choice==="*"?"":choice;
   const work=visit(s,stops,location,priority);
   if(work.phase!=="load")return work;
   const planned=pickupOrder(s,stops).filter(c=>c.items.some(i=>work.loads.has(i.id)));
-  const physical=s.ship?loadingOrder(s,planHold(s,stops,priority),planned):null;
+  let placement=s.ship?planHold(s,stops,priority):null;
+  const physical=placement?loadingOrder(s,placement,planned):null;
   const queue=physical?.contracts??planned;
   const owners=new Map(),overlap=new Map();
   for(const c of s.contracts)for(const item of c.items){
@@ -130,7 +151,22 @@ export function activeVisit(s,stops,location,choice=""){
   const combined=choice==="*"&&queue.length>1&&!conflicts.length;
   const contract=combined?null:queue.find(c=>c.id===choice)||queue[0];
   const loads=combined?work.loads:new Map(contract.items.filter(i=>work.loads.has(i.id)).map(i=>[i.id,work.loads.get(i.id)]));
-  return {...work,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
+  if(placement){
+    const sequence=physical.sequence.filter(b=>loads.has(b.id));
+    if(!supportedLoad(placement,sequence)){
+      // Preserve the full route's drop order, but exclude unconfirmed freight.
+      const current=stops.map((stop,i)=>({...stop,loads:i?[]:Array.from(loads,([id,amount])=>({id,amount}))}));
+      placement=planHold(s,current,priority);
+      const isolated=loadingOrder(s,placement,combined?queue:[contract]);
+      const exact=[...loads].every(([id,n])=>isolated.sequence.reduce((v,b)=>v+(b.id===id?b.size:0),0)===n);
+      if(!exact||!supportedLoad(placement,isolated.sequence)){
+        return {...work,phase:"blocked",loads:new Map(),loadScu:0,priority};
+      }
+      physical.sequence=[...isolated.sequence,...physical.sequence.filter(b=>!loads.has(b.id))];
+      physical.lines=isolated.lines;
+    }
+  }
+  return {...work,placement,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
     loadScu:[...loads.values()].reduce((sum,n)=>sum+n,0)};
 }
 
@@ -177,7 +213,7 @@ export function loadContract(s,stops,location,id,choice=""){
   const contracts=s.contracts.map(c=>!c.items.some(i=>work.loads.has(i.id))?c:{...c,items:c.items.map(item=>
     work.loads.has(item.id)?{...item,loadedScu:item.loadedScu+work.loads.get(item.id)}:item)});
   const next={...s,contracts};
-  if(s.ship)next.pins=planHold(s,stops,work.priority).boxes
+  if(s.ship)next.pins=work.placement.boxes
     .filter(b=>b.phase==="loaded"||(b.phase==="next"&&work.loads.has(b.id)))
     .map(b=>({...b,phase:"loaded"}));
   return next;
@@ -185,7 +221,7 @@ export function loadContract(s,stops,location,id,choice=""){
 
 // Keep occupied cells in context, without instructions for unrelated freight.
 export function localPlan(s,stops,work) {
-  const p=planHold(s,stops,work.priority);
+  const p=work.placement||planHold(s,stops,work.priority);
   const unloading=work.phase==="unload";
   const items=p.items.filter(i=>unloading?work.unloadIds.has(i.id):work.loads.has(i.id));
   const boxes=p.boxes.filter(b=>b.phase==="loaded" || (b.phase==="next" && work.loads.has(b.id)))

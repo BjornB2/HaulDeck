@@ -611,3 +611,32 @@ test("five purple singles sit on the uneven grey 4+2 base while blue tops up at 
     assert.ok(boxes.every(b=>b.x>=4&&b.y>=y&&b.y<y+2&&b.z>0));
   }
 });
+
+import {supportedLoad} from "../assets/stop.js";
+test("switching contracts cannot leave purple singles suspended on another elevator load",()=>{
+  const s=run("Drake Ironclad",[6,3,2]);
+  const [base,a,b]=s.contracts[0].items;
+  base.loadedScu=6;
+  for(const item of [a,b]){item.boxLimit=1;item.dropoffLocation=base.dropoffLocation}
+  s.contracts=[base,a,b].map(item=>({id:item.id,pickupLocation:"Hub",items:[item]}));
+  s.pins=[4,2].map((size,z)=>({id:base.id,name:base.dropoffLocation,bay:1,x:4,y:6,z,w:2,d:size/2,h:1,size}));
+  const stops=[{name:"Hub",loadScu:5,loads:[a,b].map(i=>({id:i.id,amount:i.quantityScu}))},
+    {name:base.dropoffLocation,sequence:2,unloadScu:11,loads:[]}];
+  const before=structuredClone(s);
+  for(const item of [a,b]){
+    const work=activeVisit(s,stops,"Hub",item.id);
+    const view=localPlan(s,stops,work);
+    const steps=work.physical.sequence.filter(box=>box.id===item.id);
+    assert.equal(steps.length,item.quantityScu);
+    assert.ok(supportedLoad(view,steps));
+    const saved=loadContract(s,stops,"Hub",item.id,item.id);
+    assert.deepEqual(saved.pins,view.boxes.map(({context,...box})=>({...box,phase:"loaded"})));
+    for(const box of saved.pins.filter(b=>b.z)){
+      for(let x=box.x;x<box.x+box.w;x++)for(let y=box.y;y<box.y+box.d;y++){
+        assert.ok(saved.pins.some(f=>f.z+f.h===box.z&&x>=f.x&&x<f.x+f.w&&y>=f.y&&y<f.y+f.d));
+      }
+    }
+  }
+  assert.deepEqual(s,before);
+  assert.equal(supportedLoad(plan(s),[{...s.pins[1],y:7,z:2}]),false);
+});

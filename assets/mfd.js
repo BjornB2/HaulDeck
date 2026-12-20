@@ -1,7 +1,7 @@
 import {predicted} from "./samples.js?v=106";
-import {draw,entryRotation,shipControls} from "./map.js?v=106";
+import {draw,entryRotation,shipControls} from "./map.js?v=107";
 import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=106";
-import {activeVisit,localPlan} from "./stop.js?v=106";
+import {activeVisit,localPlan} from "./stop.js?v=107";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
 import {assess} from "./assessment.js?v=106";
 
