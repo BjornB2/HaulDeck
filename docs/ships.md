@@ -12,3 +12,11 @@ The exported `approximate` set flags profiles where the inferred subdivision nee
 - Hull C represents eight external pairs of 384 and 192 SCU. RAFT uses a contiguous 192 SCU planning surface. Verify external attachment points before relying on mixed-size loads.
 
 Check the selected ship variant before confirming a run. Custom mode keeps manual capacity and zone controls available for other ships.
+
+## Galaxy and 5.0 fleet coverage
+
+The [5.0 reference sheets](https://github.com/frosty024/Cargo_Grid_Reference_Guide/releases/tag/5.0.0) are the scope for flyable ship types and module variants in the picker. Ground vehicles and station elevators are excluded. Existing saved profile names and capacities are preserved, including the MPUV-1C (HaulDeck 8 SCU, sheet 4 SCU). The Idris, Starfarer, Retaliator, Fortune and large Origin layouts use simplified blocks. Validate actual crate sizes and access before loading.
+
+- RSI Galaxy models two rear hangar grids of 2 × 4 × 4, totalling 64 SCU. Medical adds 4 SCU.
+- Cargo adds two side grids of 4 × 16 × 4 and a central lift of 6 × 12 × 3. Total capacity is 792 SCU including the hangar. This uses the three-layer lift in the 5.0 diagram, superseding the two-layer estimate in some online catalogs.
+- Fill the sides before the lift. The independent hangar accepts up to 16 SCU per box. The planner favours the earliest delivery on the lift, keeps confirmed placements and flags lift access conflicts across pickups. Clear lift cargo first at delivery. The planner does not simulate temporary lift trips or automatically relocate already loaded boxes.

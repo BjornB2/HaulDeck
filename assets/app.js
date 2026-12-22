@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=115";
-import {assess} from "./assessment.js?v=113";
-import {samples} from "./samples.js?v=113";
+import {deck,updateDeck} from "./mfd.js?v=116";
+import {assess} from "./assessment.js?v=116";
+import {samples} from "./samples.js?v=116";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=113";
-import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=113";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=113";
-import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=113";
+import {readBackup} from "./backup.js?v=116";
+import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=116";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=116";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=116";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -1703,7 +1703,7 @@ function updateTelemetry(){
   if(state.screen.name==="dashboard" && s){
     const norm=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,"");
     const model=Object.keys(ships).sort((a,b)=>b.length-a.length).find(name=>norm(ship).endsWith(norm(name.split(" ").slice(1).join(" "))));
-    if(model && s.ship!==model && !aboard(s))add("Use "+model,()=>changeSetting("ship",model));
+    if(model && s.ship!==model && !s.ship?.startsWith(model+" + ") && !aboard(s))add("Use "+model,()=>changeSetting("ship",model));
     const match=state.catalogs.locations.find(place=>place.name===location);
     if(match && match.name!==s.routeLocation)add("Arrive at "+match.name,()=>goToActions(match.name));
     if(title)add("Draft tracked contract",()=>{

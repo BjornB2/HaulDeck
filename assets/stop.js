@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=113";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=116";
 
 // A pin selects a destination, never the point of departure.
 export function routeOrigin(fallback,live,visiting){
@@ -56,6 +56,15 @@ export function loadingOrder(s,plan,queue){
       lanes.get(key).push(box);
     }
   }
+  // Group dependencies let the contract picker warn on an early lift load.
+  // Box order below keeps the lift last even for a single mixed contract.
+  const onLift=b=>plan.bays[b.bay].centerLift;
+  if(plan.bays.some(b=>b.centerLift)){
+    const representative=list=>[...new Map(list.map(b=>[b.id,b])).values()];
+    const sides=representative(boxes.filter(b=>b.bay<2));
+    for(const after of representative(boxes.filter(onLift)))
+      for(const before of sides)edges.push({before,after,support:false});
+  }
   for(const lane of lanes.values()){
     lane.sort((a,b)=>depth(b)-depth(a));
     for(let i=1;i<lane.length;i++)edges.push({before:lane[i-1],after:lane[i],support:false});
@@ -106,7 +115,7 @@ export function loadingOrder(s,plan,queue){
     requires.get(box).forEach(append);
     sequence.push(box);
   }
-  boxes.sort((a,b)=>depth(b)-depth(a)||wall(a)-wall(b)||a.z-b.z).forEach(append);
+  boxes.sort((a,b)=>Number(!!onLift(a))-Number(!!onLift(b))||depth(b)-depth(a)||wall(a)-wall(b)||a.z-b.z).forEach(append);
   return {contracts,lines,risks,ramp,sequence};
 }
 

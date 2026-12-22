@@ -1,5 +1,5 @@
-import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=113";
-import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=113";
+import {localPlan, activeVisit, visit, timeline, previewStep} from "./stop.js?v=116";
+import {loadingTools,effectiveBeam,maxCrate,fixedCrates, ships, approximate, capacity, aboard, planHold} from "./hold.js?v=116";
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export const shipOptions = (s,selected=s.ship) => `<option value="">Custom · manual zones</option>`+
  Object.keys(ships).sort().map(key=>`<option value="${key}" ${selected===key?"selected":""}>${key} · ${capacity(key).toLocaleString("en-US")} SCU</option>`).join("");
@@ -15,6 +15,12 @@ export function shipControls(s) {
 }
 
 function position(bays) {
+  if(bays.some(b=>b.centerLift)){
+    // Rear hangar below the two side grids, lift centred between them.
+    const positions=[[0,0],[12,0],[3,18],[11,18],[5,2]];
+    for(const b of bays)[b.left,b.top]=positions[b.index];
+    return;
+  }
   let left=0,top=0,max=0;
   const cols=bays.length===9 && bays[4].max===1?2:bays.length>5?4:bays.length>2?2:bays.length;
   for(const b of bays){
@@ -117,10 +123,10 @@ export function draw(plan,s,mode,layer,rot,currentOnly=false) {
   const base=plan.bays.map(b=>{
     let floor="";
     for(let j=0;j<b.d;j++) for(let i=0;i<b.w;i++){
-      const color=b.hard?"#783e37":"#203748";
+      const color=b.centerLift?"#624725":b.hard?"#783e37":"#203748";
       floor+=poly(face(b.left+i,b.top+j,0,1,1),color,1,"#112330");
     }
-    return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard?"#ffbf65":"#a6c4dc",14);
+    return floor+label(b.left+b.w/2,b.top-.55,0,b.label+(b.hard?" !":""),b.hard||b.centerLift?"#ffbf65":"#a6c4dc",14);
   }).join("");
   const boxes=plan.boxes.filter(box=>(layer<0 || (box.z<=layer && box.z+box.h>layer)) &&
     (!currentOnly||box.phase!=="later"));

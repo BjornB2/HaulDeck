@@ -730,3 +730,65 @@ test("Ironclad keeps shared destinations together across 120 mixed contract runs
     assert.deepEqual(s.contracts.flatMap(c=>c.items.map(i=>i.loadedScu)),amounts);
   }
 });
+
+const galaxy="RSI Galaxy + Cargo Module";
+test("Galaxy variants keep the hangar separate from optional modules",()=>{
+  assert.equal(capacity("RSI Galaxy"),64);
+  assert.equal(maxCrate("RSI Galaxy"),16);
+  assert.equal(capacity("RSI Galaxy + Medical Module"),68);
+  assert.equal(capacity(galaxy),792);
+  const p=plan(run(galaxy,[576]));
+  assert.equal(p.missing,0);
+  assert.ok(p.boxes.every(b=>!p.bays[b.bay].centerLift));
+});
+test("Galaxy fills side grids and hangar before loading the central lift",()=>{
+  const s=run(galaxy,[792]);
+  const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  const work=activeVisit(s,stops,"Hub");
+  const seq=work.physical.sequence;
+  const lift=b=>work.placement.bays[b.bay].centerLift;
+  assert.equal(seq.filter(lift).reduce((n,b)=>n+b.size,0),216);
+  assert.ok(seq.slice(seq.findIndex(lift)).every(lift));
+  checkGeometry(work.placement);
+});
+test("Galaxy reserves the lift for the first delivery and queues its contract last",()=>{
+  const s=run(galaxy,[144,576]);
+  const [a,b]=s.contracts[0].items;
+  s.contracts[0].items=[a];
+  s.contracts.push({...s.contracts[0],id:"second",items:[b]});
+  const stops=[{name:"Hub",loads:[{id:a.id,amount:144},{id:b.id,amount:576}],loadScu:720},
+    ...[a,b].map((i,index)=>({name:i.dropoffLocation,sequence:index+2,loads:[],unloadScu:i.quantityScu}))];
+  const w=activeVisit(s,stops,"Hub");
+  assert.equal(w.contract.id,"second");
+  assert.ok(w.physical.risks.has(s.contracts[0]));
+  assert.ok(w.placement.boxes.filter(b=>b.id===a.id).every(b=>w.placement.bays[b.bay].centerLift));
+  assert.equal(w.placement.blocked,false);
+});
+test("Galaxy keeps the lift free across pickups and flags a pinned lift obstruction",()=>{
+  const s=run(galaxy,[512,128]);
+  const [a,b]=s.contracts[0].items;
+  b.pickupLocation="Next";
+  const stops=[{name:"Hub",loads:[{id:a.id,amount:512}],loadScu:512},
+    {name:"Next",loads:[{id:b.id,amount:128}],loadScu:128},
+    ...[b,a].map((i,index)=>({name:i.dropoffLocation,sequence:index+3,loads:[],unloadScu:i.quantityScu}))];
+  const p=planHold(s,stops);
+  assert.ok(p.boxes.some(b=>p.bays[b.bay].centerLift));
+  assert.ok(p.boxes.filter(b=>p.bays[b.bay].centerLift).every(b=>b.phase==="later"));
+  assert.equal(p.blocked,false);
+  a.loadedScu=32;
+  s.pins=[{...p.boxes.find(b=>p.bays[b.bay].centerLift),id:a.id,name:a.dropoffLocation,phase:"loaded"}];
+  const next=planHold({...s},stops.slice(1));
+  assert.ok(next.boxes.some(b=>next.bays[b.bay].centerLift&&b.phase==="loaded"));
+  assert.equal(next.blocked,true);
+});
+test("Galaxy deck and 3D views show the central lift between separate sides",()=>{
+  const s=run(galaxy,[600]);
+  const p=plan(s);
+  for(const mode of ["Deck","3D"]){
+    const svg=draw(p,s,mode,-1,0);
+    assert.match(svg,/>Lift<\/text>/);
+    assert.doesNotMatch(svg,/NaN|undefined/);
+    const [left,right,,,lift]=p.bays;
+    assert.ok(left.left+left.w<lift.left&&lift.left+lift.w<right.left);
+  }
+});

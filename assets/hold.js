@@ -1,7 +1,44 @@
 // Floor width, depth from the loading opening, height, optional maximum box size.
 // Derived from the 5.0 community guide. Separate grids never share a container.
 const pair = (w,d,h) => [[w,d,h],[w,d,h]];
+const hangar=pair(2,4,4);
+const idris=[...pair(2,40,4,16),...pair(16,8,2,16),[14,6,2,16],[2,3,1,2]];
+const starfarer=[[5,6,5,24],...pair(3,5,4,16),...pair(2,2,2),[1,5,1]];
 export const ships = {
+  "RSI Galaxy": ["Rear",hangar],
+  "RSI Galaxy + Medical Module": ["Rear",[...hangar,[1,2,2]]],
+  "RSI Galaxy + Cargo Module": ["Lift",[...pair(4,16,4),...hangar,[6,12,3]]],
+  "RSI Apollo Triage": ["Rear",pair(2,4,2,2)],
+  "RSI Apollo Medivac": ["Rear",pair(2,4,2,2)],
+  "RSI Salvation": ["Rear",[[2,2,1],[1,2,1]]],
+  "RSI Aurora Mk II": ["External",[[1,2,1]]],
+  "RSI Aurora Mk II + TS Module": ["External",[[1,2,1],[2,3,1,2]]],
+  ...Object.fromEntries(["ES","LN","LX","MR","CL","SE"].map(v=>
+    ["RSI Aurora Mk I "+v,["External",[[1,["CL","SE"].includes(v)?6:3,1]]]])),
+  "Drake Golem OX": ["External",pair(2,8,2)],
+  "Aegis Idris-M": ["Rear",idris],
+  "Aegis Idris-P": ["Rear",[...idris,...Array(4).fill([2,3,2,2])]],
+  "Aegis Tiburon": ["Lift",[[4,8,2]]],
+  "Aegis Redeemer": ["Rear",[[1,1,2]]],
+  "Aegis Retaliator + Cargo Modules": ["Lift",[[3,6,2],[3,6,2,16],[1,1,2]]],
+  "Anvil Paladin": ["Rear",[[1,4,1]]],
+  "Anvil Auxilia": ["Rear",pair(1,2,1)],
+  "Anvil F7C Hornet Mk II": ["Lift",[[1,2,1]]],
+  "MISC Reliant Tana": ["Rear",[[1,1,1]]],
+  "MISC Starfarer": ["Rear",starfarer],
+  "MISC Starfarer Gemini": ["Rear",starfarer],
+  "MISC Fortune": ["External",[[2,2,1],...pair(1,4,1),[2,2,1]]],
+  "MISC Pelican": ["Rear",[[1,2,1]]],
+  "Origin 100i": ["Rear",[[1,2,1]]],
+  "Origin 125a": ["Rear",[[1,2,1]]],
+  "Origin M80": ["Rear",[[1,2,1]]],
+  "Origin 600i Touring": ["Lift",[...pair(1,4,2),...pair(1,1,2)]],
+  "Origin 600i Explorer": ["Lift",[...Array(4).fill([1,4,2]),[2,2,3,2]]],
+  "Origin 890 Jump": ["Lift",[[6,12,4],...pair(3,6,2,16),...pair(1,4,2),...pair(1,3,2)]],
+  "Gatac Syulen": ["External",Array(6).fill([1,1,1])],
+  "Gatac Hyun": ["External",[[2,4,4]]],
+  "Gatac Tyilui": ["External",pair(4,6,2)],
+  "Grey's Market Shiv": ["Rear",[[2,8,2]]],
   "Drake Ironclad": ["Front", [...pair(6,20,6), ...pair(6,10,6), ...Array(5).fill([2,2,2,1])]],
   "Drake Ironclad Assault": ["Front",pair(6,20,6)],
   "Drake Caterpillar": ["Side",[[6,4,2],[4,4,1],...Array.from({length:4},()=>[[5,6,4],[4,1,2]]).flat()]],
@@ -68,6 +105,8 @@ export const ships = {
 };
 // Stepped, obstructed or ambiguous bays represented by rectangular planning volumes.
 export const approximate = new Set([
+  "Aegis Idris-M","Aegis Idris-P","Aegis Retaliator + Cargo Modules","MISC Starfarer","MISC Starfarer Gemini",
+  "Origin 890 Jump","Origin 600i Touring","Origin 600i Explorer","MISC Fortune","RSI Galaxy + Medical Module",
   "Drake Ironclad","Drake Caterpillar","Aegis Reclaimer","Anvil Carrack","Anvil Liberator",
   "Crusader Mercury Star Runner","RSI Zeus Mk II CL","Argo RAFT","Argo MOTH","Gatac Railen",
   "MISC Freelancer","MISC Freelancer MAX","MISC Freelancer DUR","MISC Freelancer MIS",
@@ -138,10 +177,11 @@ export const fixedCrates=s=>s.packing==="Largest first" ||
 // Predict the freight elevator inventory before considering any bay geometry.
 function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false, limit=Infinity, compact="") {
   const [entry,grids]=ships[session.ship];
+  const galaxy=session.ship==="RSI Galaxy + Cargo Module";
   const bays=grids.map(([w,d,h,max=32],index)=>{
     const hard=session.ship.startsWith("Drake Ironclad") && session.beam==="Ship tractor" && index<4 && index%2===0;
-    const label=index>=4 && max===1 ? "Vault "+(index-3) : (grids.length===1?"Main":String.fromCharCode(65+index));
-    return {w,d,h,index,max,label,hard,cells:Array(w*d*h).fill(null),margin:Array.from({length:w*d},()=>new Set())};
+    const label=galaxy?["Left","Right","Hangar L","Hangar R","Lift"][index]:index>=4 && max===1 ? "Vault "+(index-3) : (grids.length===1?"Main":String.fromCharCode(65+index));
+    return {w,d,h,index,max,label,hard,centerLift:galaxy&&index===4,cells:Array(w*d*h).fill(null),margin:Array.from({length:w*d},()=>new Set())};
   });
   const sequence=[...bays].sort((a,b)=>Number(a.max===1)-Number(b.max===1)||Number(a.hard)-Number(b.hard));
   // The Ironclad wall variant reserves the inside four columns for side access.
@@ -214,6 +254,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
   const choices=sequence.flatMap(bay=>crates.map(crate=>({bay,crate})));
   if(largeFirst)choices.sort((a,b)=>Number(a.bay.max===1)-Number(b.bay.max===1) ||
     Number(a.bay.hard)-Number(b.bay.hard) || b.crate[0]-a.crate[0]);
+  if(galaxy)choices.sort((a,b)=>a.bay.centerLift-b.bay.centerLift);
   function find(item,n,phase,required) {
     const peers=compact?boxes.filter(b=>b.name===item.name):[];
     let best,score=Infinity;
@@ -255,24 +296,26 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     return best;
   }
   const fixed=fixedCrates(session);
-  for(const item of deep?[...items].sort((a,b)=>b.order-a.order):items) {
-    for(const phase of ["loaded","next","later"]) {
-      let n=phase==="loaded"?remaining.get(item.id):item[phase];
-      const reserve=phase==="loaded"?0:Math.max(0,item.quantityScu-item.loadedScu-n-(phase==="later"?item.next:0));
-      while(n>0) {
-        // A partial trip cannot turn a full-size crate into smaller boxes.
-        const required=fixed?crates.find(([size])=>size<=n+reserve && size<=(item.boxLimit||32))?.[0]??0:0;
-        const pos=find(item,n,phase,required);
-        if(!pos && required && required<=n){
-          // Identical boxes cannot fit either. Still try the actual remainder.
-          missing+=n-n%required;
-          n%=required;
-          continue;
-        }
-        if(!pos) {missing+=n; break;}
-        place({...pos,phase,id:item.id,name:item.name,order:item.order});
-        n-=pos.size;
+  // Reserve the lift for the final pickup and, within a pickup, the first delivery.
+  const phases=["loaded","next","later"];
+  const jobs=galaxy?phases.flatMap(phase=>[...items].sort((a,b)=>b.order-a.order).map(item=>({item,phase}))):
+    (deep?[...items].sort((a,b)=>b.order-a.order):items).flatMap(item=>phases.map(phase=>({item,phase})));
+  for(const {item,phase} of jobs) {
+    let n=phase==="loaded"?remaining.get(item.id):item[phase];
+    const reserve=phase==="loaded"?0:Math.max(0,item.quantityScu-item.loadedScu-n-(phase==="later"?item.next:0));
+    while(n>0) {
+      // A partial trip cannot turn a full-size crate into smaller boxes.
+      const required=fixed?crates.find(([size])=>size<=n+reserve && size<=(item.boxLimit||32))?.[0]??0:0;
+      const pos=find(item,n,phase,required);
+      if(!pos && required && required<=n){
+        // Identical boxes cannot fit either. Still try the actual remainder.
+        missing+=n-n%required;
+        n%=required;
+        continue;
       }
+      if(!pos) {missing+=n; break;}
+      place({...pos,phase,id:item.id,name:item.name,order:item.order});
+      n-=pos.size;
     }
   }
   for(const line of tracks.values()){
@@ -284,6 +327,12 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
         line.some(b=>b.sideAccess)&&boxes.every(b=>b.bay!==1||b.x>=2);
       if(!clear)blocked=true;
     }
+  }
+  if(galaxy){
+    const lift=boxes.filter(b=>bays[b.bay].centerLift);
+    const sides=boxes.filter(b=>b.bay<2);
+    // Never silently move pinned cargo off a working elevator.
+    blocked ||= lift.some(l=>sides.some(b=>phaseRank[l.phase]<phaseRank[b.phase]||l.order>b.order));
   }
   const buffer=bufferSize(bays);
   return {items,bays,boxes,blocked,missing,hard,buffer,gap,entry};
@@ -594,10 +643,12 @@ export function planHold(session,stops,first="") {
   const fragmented=p=>session.spacing==="Balanced" &&
     p.boxes.filter(b=>b.phase!=="loaded"&&b.size<=2).length>=6;
   const splitLift=p=>lift&&session.spacing==="Balanced"&&extraStacks(p.bays[0])>0;
+  const liftLoad=p=>session.ship==="RSI Galaxy + Cargo Module"?
+    p.boxes.reduce((n,b)=>n+(p.bays[b.bay].centerLift&&b.phase!=="loaded"?b.size:0),0):0;
   let plan=layout(preferred);
-  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || fragmented(plan) || splitLift(plan));gap--) {
+  for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || liftLoad(plan) || fragmented(plan) || splitLift(plan));gap--) {
     const alt=layout(gap);
-    const score=p=>p.missing*100000+Number(p.blocked)*10000+(session.spacing==="Comfort"?0:p.hard);
+    const score=p=>p.missing*100000+Number(p.blocked)*10000+liftLoad(p)+(session.spacing==="Comfort"?0:p.hard);
     if(score(alt)<score(plan) || (splitLift(plan)&&score(alt)===score(plan)&&extraStacks(alt.bays[0])<extraStacks(plan.bays[0])) || (fragmented(plan) && score(alt)===score(plan) &&
       alt.boxes.length+4<plan.boxes.length))plan=alt;
   }
