@@ -761,6 +761,8 @@ test("Galaxy reserves the lift for the first delivery and queues its contract la
   const w=activeVisit(s,stops,"Hub");
   assert.equal(w.contract.id,"second");
   assert.ok(w.physical.risks.has(s.contracts[0]));
+  assert.equal(loadContract(s,stops,"Hub","contract","contract"),null);
+  assert.ok(loadContract(s,stops,"Hub","second"));
   assert.ok(w.placement.boxes.filter(b=>b.id===a.id).every(b=>w.placement.bays[b.bay].centerLift));
   assert.equal(w.placement.blocked,false);
 });
@@ -791,4 +793,39 @@ test("Galaxy deck and 3D views show the central lift between separate sides",()=
     const [left,right,,,lift]=p.bays;
     assert.ok(left.left+left.w<lift.left&&lift.left+lift.w<right.left);
   }
+});
+
+test("Galaxy direct cargo stays on the lift with the contract's 8 SCU ceiling",()=>{
+  for(const amount of [96,109,144]){
+    const s=run(galaxy,[amount]);
+    s.contracts[0].items[0].boxLimit=8;
+    const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+    const p=planHold(s,stops);
+    assert.equal(p.missing,0);
+    assert.equal(p.boxes.reduce((n,b)=>n+b.size,0),amount);
+    assert.ok(p.boxes.every(b=>p.bays[b.bay].centerLift&&b.size<=8));
+    checkGeometry(p);
+    const loaded=loadContract(s,stops,"Hub","contract");
+    assert.ok(loaded.pins.every(b=>p.bays[b.bay].centerLift&&b.size<=8));
+    assert.doesNotMatch(draw(p,s,"3D",-1,0),/· (16|24|32) SCU ·/);
+  }
+});
+test("Galaxy cannot put nineteen 8 SCU crates on the three-layer lift",()=>{
+  const s=run(galaxy,[152]);
+  s.contracts[0].items[0].boxLimit=8;
+  const p=plan(s);
+  assert.equal(p.missing,0);
+  assert.equal(p.boxes.length,19);
+  assert.ok(p.boxes.every(b=>!p.bays[b.bay].centerLift&&b.size===8));
+});
+test("Corrected crate limits invalidate oversized pins without losing loaded SCU",()=>{
+  const s=run(galaxy,[96]);
+  const stops=getRouteChecklist(s,{startLocation:"Hub",forceStartStop:true});
+  const loaded=loadContract(s,stops,"Hub","contract");
+  assert.ok(loaded.pins.some(b=>b.size===32));
+  loaded.contracts[0].items[0].boxLimit=8;
+  const p=plan(loaded);
+  assert.equal(p.boxes.length,12);
+  assert.ok(p.boxes.every(b=>b.size===8&&b.phase==="loaded"));
+  checkGeometry(p);
 });

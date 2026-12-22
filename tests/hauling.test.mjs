@@ -295,3 +295,13 @@ test("Unload done at Greycat clears only the local 8 of 27 SCU",()=>{
   assert.equal(freightRows({contracts},here).length,0);
   assert.equal(session.contracts[0].items[0].unloadedScu,0);
 });
+
+test("Accepted scan corrects a crate limit even when SCU is unchanged and preserves it when unreadable",()=>{
+  const item={id:"a",commodity:"Waste",dropoffLocation:"Depot",quantityScu:96,loadedScu:0,boxLimit:32};
+  const contract={pickupLocation:"Hub",items:[item]};
+  const scan={...contract,items:[{...item,boxLimit:8}],limitUnknown:false};
+  const result=reconcileScan(contract,scan);
+  assert.equal(result.items[0].boxLimit,8);
+  assert.equal(result.total,96);
+  assert.equal(reconcileScan({...contract,items:result.items},{...contract,limitUnknown:true}).items[0].boxLimit,8);
+});

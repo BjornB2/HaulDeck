@@ -1,4 +1,4 @@
-import {planHold, cargo, pickupOrder} from "./hold.js?v=116";
+import {planHold, cargo, pickupOrder} from "./hold.js?v=117";
 
 // A pin selects a destination, never the point of departure.
 export function routeOrigin(fallback,live,visiting){
@@ -61,7 +61,7 @@ export function loadingOrder(s,plan,queue){
   const onLift=b=>plan.bays[b.bay].centerLift;
   if(plan.bays.some(b=>b.centerLift)){
     const representative=list=>[...new Map(list.map(b=>[b.id,b])).values()];
-    const sides=representative(boxes.filter(b=>b.bay<2));
+    const sides=representative(boxes.filter(b=>!onLift(b)));
     for(const after of representative(boxes.filter(onLift)))
       for(const before of sides)edges.push({before,after,support:false});
   }
@@ -175,7 +175,9 @@ export function activeVisit(s,stops,location,choice=""){
       physical.lines=isolated.lines;
     }
   }
-  return {...work,placement,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
+  const liftConflict=placement?.bays.some(b=>b.centerLift)&&(
+    placement.blocked || (!combined&&physical.risks.has(contract)));
+  return {...work,liftConflict,placement,contract,combined,priority,queue,conflicts,physical,remaining:queue.length,stopScu:work.loadScu,loads,
     loadScu:[...loads.values()].reduce((sum,n)=>sum+n,0)};
 }
 
@@ -218,7 +220,7 @@ export function numberedZones(s,stops,choice=""){
 
 export function loadContract(s,stops,location,id,choice=""){
   const work=activeVisit(s,stops,location,choice);
-  if(work.phase!=="load"||(work.combined?"*":work.contract.id)!==id)return null;
+  if(work.phase!=="load"||work.liftConflict||(work.combined?"*":work.contract.id)!==id)return null;
   const contracts=s.contracts.map(c=>!c.items.some(i=>work.loads.has(i.id))?c:{...c,items:c.items.map(item=>
     work.loads.has(item.id)?{...item,loadedScu:item.loadedScu+work.loads.get(item.id)}:item)});
   const next={...s,contracts};

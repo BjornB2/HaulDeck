@@ -1,4 +1,4 @@
-import {predicted} from "./hold.js?v=116";
+import {predicted} from "./hold.js?v=117";
 let capture;
 let worker;
 
@@ -638,7 +638,10 @@ export function reconcileScan(contract,scan){
     const quantityScu=incoming.get(k).quantityScu;
     if(!Number.isSafeInteger(quantityScu)||quantityScu<1)return {error:"Check missing SCU values."};
     if(quantityScu<old.loadedScu)return {error:"Scanned amount is below cargo already loaded."};
-    items.push({...old,quantityScu});
+    const limit=incoming.get(k).boxLimit;
+    const updated={...old,quantityScu};
+    if(!scan.limitUnknown&&[1,2,4,8,16,24,32].includes(limit))updated.boxLimit=limit;
+    items.push(updated);
   }
   return {items,total:items.reduce((n,i)=>n+i.quantityScu,0)};
 }

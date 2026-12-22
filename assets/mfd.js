@@ -1,9 +1,9 @@
-import {predicted} from "./samples.js?v=116";
-import {draw,entryRotation,shipControls} from "./map.js?v=116";
-import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=116";
-import {activeVisit,localPlan} from "./stop.js?v=116";
+import {predicted} from "./samples.js?v=117";
+import {draw,entryRotation,shipControls} from "./map.js?v=117";
+import {effectiveBeam,maxCrate,cargo,aboard,planHold} from "./hold.js?v=117";
+import {activeVisit,localPlan} from "./stop.js?v=117";
 import {captureNow,captureState,openLink} from "./link.js?v=88";
-import {assess} from "./assessment.js?v=116";
+import {assess} from "./assessment.js?v=117";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 let rotation=0,page=0,lastScreen="",mode="3D",refreshLive;
@@ -166,7 +166,7 @@ export function deck(api){
     function changeLines(index){
       for(const [el,input] of edits)el.value=input.value;
       const draft=api.draft();
-      if(index<0)draft.items.push({commodity:"",quantityScu:1,boxLimit:32,dropoffLocation:draft.items.at(-1)?.dropoffLocation||""});
+      if(index<0)draft.items.push({commodity:"",quantityScu:1,boxLimit:draft.items.at(-1)?.boxLimit||32,dropoffLocation:draft.items.at(-1)?.dropoffLocation||""});
       else draft.items.splice(index,1);
       screen.preset=draft;
       screen.editLine=index<0?draft.items.length-1:Math.min(index,draft.items.length-1);
@@ -302,15 +302,20 @@ export function deck(api){
       const {items,total,error}=rescan.result;
       const again=()=>api.startRescan(screen.contractId);
       const old=i=>target.items.find(o=>o.id===i.id);
-      const difference=i=>(old(i)?.quantityScu??"New")+" → "+i.quantityScu+" SCU";
-      const changed=items?.some(i=>old(i)?.quantityScu!==i.quantityScu);
+      const limitChange=i=>(old(i)?.boxLimit||32)!==(i.boxLimit||32);
+      const difference=i=>[
+        old(i)?.quantityScu!==i.quantityScu||!limitChange(i)?(old(i)?.quantityScu??"New")+" → "+i.quantityScu+" SCU":"",
+        limitChange(i)?"Max "+(old(i)?.boxLimit||32)+" → "+i.boxLimit+" SCU":""
+      ].filter(Boolean).join(" · ");
+      const limitsChanged=items?.some(limitChange);
+      const changed=limitsChanged||items?.some(i=>old(i)?.quantityScu!==i.quantityScu);
       body='<div><small>Check contract · '+esc(target.contractName)+'</small><strong>'+
         esc(error||(changed?target.quantityScu+" → "+total+" SCU":"Amounts match · "+total+" SCU"))+'</strong></div>';
       if(items)body+=list(items.map(i=>row(i.commodity,i.dropoffLocation,difference(i),()=>popup(i.commodity,
         esc((i.pickupLocation||target.pickupLocation)+" → "+i.dropoffLocation+" · "+difference(i))))),narrow?1:3);
       if(rescan.warning)body+='<small class="amber">'+esc(rescan.warning)+'</small>';
       body+=btn("View scan",inspect);
-      foot=(changed||error?btn(rescan.afterOffer?"Keep original":"Cancel",cancel):"")+btn("Scan again",again)+(changed?btn("Update amounts",()=>api.finishRescan(true),"hot"):
+      foot=(changed||error?btn(rescan.afterOffer?"Keep original":"Cancel",cancel):"")+btn("Scan again",again)+(changed?btn(limitsChanged?"Update cargo":"Update amounts",()=>api.finishRescan(true),"hot"):
         error?"":btn(rescan.afterOffer?"Next offer":rescan.back.name==="load"?"Back to load":"Back to route",cancel,"hot"));
     }else if(valid&&!rescan){
       const {candidate,contract}=api.candidate(s,draft);
@@ -422,14 +427,16 @@ export function deck(api){
           "No shared goods · Check elevator space for "+work.stopScu+" SCU")+'</small></div>';
       const estimated=work.queue.some(c=>c.notes==="Estimated pickup amounts"&&c.items.some(i=>work.loads.has(i.id)));
       const seq=work.physical?.sequence.filter(b=>work.loads.has(b.id))||[];
+      const liftHint=work.liftConflict?"Lift blocked · Check load order":plan?.bays.some(b=>b.centerLift)?
+        (seq.length&&seq.every(b=>plan.bays[b.bay].centerLift)?"Load onto lift":"Other grids first · Lift last"):"Match stack numbers";
       const order=()=>pages("Crates · Bottom up",seq.length?seq.map((b,i)=>stackBadge(s.zones.find(z=>z.destination===b.name))+esc((i+1)+". "+plan.bays[b.bay].label+" · X"+(b.x+1)+" Y"+(b.y+1)+" Z"+(b.z+1)+" · "+b.size+" SCU · "+rows.find(r=>r.id===b.id).commodity)):["Manual zones"]);
       rows.sort((a,b)=>seq.findIndex(x=>x.id===a.id)-seq.findIndex(x=>x.id===b.id));
-      body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · '+(plan?.bays.some(b=>b.centerLift)?'Sides first · Lift last':'Match stack numbers')+'</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
+      body='<div><small>Load '+rows.length+(rows.length===1?' line':' lines')+' · '+work.loadScu+' SCU · '+liftHint+'</small><strong>'+esc(work.combined?"All contracts":names[work.queue.indexOf(work.contract)])+'</strong></div>'+
         (estimated?'<small class="amber">Estimated pickup amounts · Check freight elevator before loading</small>':'')+controls+
         list(rows.map(i=>row(i.commodity,((plan&&bayHint(s,plan,plan.boxes.filter(b=>b.id===i.id)))||"")+" → "+i.dropoffLocation,loadAmountLabel(i,work.loads.get(i.id)),order,zoneFor(i))),narrow?1:innerHeight>=700?4:2)+
         (risks?'<small class="amber">May block deeper cargo · Switch to recommended</small>':"");
       const done=()=>click('[data-action="load-contract"]');
-      foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Load done · "+work.loadScu+" SCU",()=>risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
+      foot=back+undo+(!work.combined?btn("Rescan amounts",()=>api.startRescan(work.contract.id)):"")+btn("Load order",order)+btn("Load done · "+work.loadScu+" SCU",()=>work.liftConflict?popup("Lift access","Load other grids before the lift. Clear the lift before unloading other grids. "+btn("Recommended order",()=>pick(""))):risks?popup("Access warning",esc([...risks].join(", "))+" may be blocked. "+btn("Recommended",()=>pick(""))+btn("Proceed",done)):done(),"hot");
     }else if(work.phase==="unload"){
       const lift=plan?.bays.some(b=>b.centerLift);
       const onLift=i=>lift&&plan.boxes.some(b=>b.id===i.id&&plan.bays[b.bay].centerLift);

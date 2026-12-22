@@ -1,13 +1,13 @@
-import {deck,updateDeck} from "./mfd.js?v=116";
-import {assess} from "./assessment.js?v=116";
-import {samples} from "./samples.js?v=116";
+import {deck,updateDeck} from "./mfd.js?v=117";
+import {assess} from "./assessment.js?v=117";
+import {samples} from "./samples.js?v=117";
 import {exampleContracts} from "./example.js?v=57";
 import {resolveLocation,initLink,openLink,captureState,captureNow} from "./link.js?v=88";
 import {updateCrew,openCrew} from "./crew.js?v=51";
-import {readBackup} from "./backup.js?v=116";
-import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=116";
-import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=116";
-import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=116";
+import {readBackup} from "./backup.js?v=117";
+import {effectiveBeam, ships, capacity, cargo, aboard, assignSections, planHold} from "./hold.js?v=117";
+import {visit,activeVisit,loadContract,numberedZones,routeOrigin} from "./stop.js?v=117";
+import { rescanScreen, reconcileScan, clearCapture, capturePanel, bindCapture } from "./capture.js?v=117";
 import { freightRows, handIn } from "./freight.js?v=51";
 import { getRouteChecklist } from "./route-planner.js?v=51";
 
@@ -468,7 +468,7 @@ function renderCargoLineEditor(session, item, index, itemCount) {
       ${field("Drop-off", "itemDropoffLocation", item.dropoffLocation, "locations")}
       ${field("Commodity", "itemCommodity", item.commodity, "commodities")}
       ${field("Quantity SCU", "itemQuantityScu", item.quantityScu ?? 1, "", "text", "1", "", "", "numeric")}
-      <label>Largest crate<select name="boxLimit">${[32,24,16,8,4,2,1].map(n=>`<option value="${n}" ${n===(item.boxLimit||32)?"selected":""}>${n} SCU${n===32?" · Auto":""}</option>`).join("")}</select></label>
+      <label>Largest crate<select name="boxLimit">${[32,24,16,8,4,2,1].map(n=>`<option value="${n}" ${n===(Number(item.boxLimit)||32)?"selected":""}>${n} SCU${n===32?" · Auto":""}</option>`).join("")}</select></label>
       <label style="${session.ship?"display:none":""}">Zone<select name="itemAssignedZoneId" ${zoneLocked ? "disabled" : ""}>
         <option value="">Auto assign</option>
         ${session.zones.map((zone) => `<option value="${zone.id}" ${zone.id === item.assignedZoneId ? "selected" : ""}>${escapeHtml(zone.name)}</option>`).join("")}
@@ -769,7 +769,7 @@ async function goToActions(location) {
 function addCargoLine() {
   const draft = collectDraftFromForm();
   const previous = draft.items[draft.items.length - 1] ?? emptyCargoDraft();
-  draft.items.push({ ...emptyCargoDraft(), dropoffLocation: previous.dropoffLocation });
+  draft.items.push({ ...emptyCargoDraft(), boxLimit:previous.boxLimit||32, dropoffLocation: previous.dropoffLocation });
   state.screen = { ...state.screen, preset: draft };
   render();
 }

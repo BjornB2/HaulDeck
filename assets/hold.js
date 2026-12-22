@@ -227,7 +227,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
   // Retain already confirmed positions before allocating future work.
   for(const box of [...(session.pins||[])].sort((a,b)=>a.z-b.z)) {
     const item=items.find(i=>i.id===box.id && i.name===box.name);
-    if(!item || remaining.get(box.id)<box.size) continue;
+    if(!item || box.size>(item.boxLimit||32) || remaining.get(box.id)<box.size) continue;
     const bay=bays[box.bay];
     if(box.z>0){
       const beneath=(box.z-1)*bay.d*bay.w;
@@ -251,12 +251,13 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     return true;
   }
   // Compare sizes across equally accessible bays before filling narrow gaps.
-  const choices=sequence.flatMap(bay=>crates.map(crate=>({bay,crate})));
+  const eligible=compact==="directLift"?sequence.filter(b=>b.centerLift):sequence;
+  const choices=eligible.flatMap(bay=>crates.map(crate=>({bay,crate})));
   if(largeFirst)choices.sort((a,b)=>Number(a.bay.max===1)-Number(b.bay.max===1) ||
     Number(a.bay.hard)-Number(b.bay.hard) || b.crate[0]-a.crate[0]);
   if(galaxy)choices.sort((a,b)=>a.bay.centerLift-b.bay.centerLift);
   function find(item,n,phase,required) {
-    const peers=compact?boxes.filter(b=>b.name===item.name):[];
+    const peers=compact&&compact!=="directLift"?boxes.filter(b=>b.name===item.name):[];
     let best,score=Infinity;
     for(const {bay,crate:[size,a,b,h]} of choices) {
       if(wall&&(bay.index!==1||a>2||b>2))continue;
@@ -295,7 +296,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
     }
     return best;
   }
-  const fixed=fixedCrates(session);
+  const fixed=fixedCrates(session)||compact==="directLift";
   // Reserve the lift for the final pickup and, within a pickup, the first delivery.
   const phases=["loaded","next","later"];
   const jobs=galaxy?phases.flatMap(phase=>[...items].sort((a,b)=>b.order-a.order).map(item=>({item,phase}))):
@@ -330,7 +331,7 @@ function pack(session, items, gap, shallowLimit=0, largeFirst=false, deep=false,
   }
   if(galaxy){
     const lift=boxes.filter(b=>bays[b.bay].centerLift);
-    const sides=boxes.filter(b=>b.bay<2);
+    const sides=boxes.filter(b=>!bays[b.bay].centerLift);
     // Never silently move pinned cargo off a working elevator.
     blocked ||= lift.some(l=>sides.some(b=>phaseRank[l.phase]<phaseRank[b.phase]||l.order>b.order));
   }
@@ -594,7 +595,16 @@ export function planHold(session,stops,first="") {
   const items=wave(session,stops,first);
   const preferred=session.spacing==="Capacity"?0:2;
   const lift=ships[session.ship][0]==="Lift"&&ships[session.ship][1].length===1&&fixedCrates(session);
+  // A direct shipment can stay on the platform throughout the flight.
+  // Test actual crate footprints: the third layer cannot take 2-high crates.
+  const directLift=session.ship==="RSI Galaxy + Cargo Module"&&items.length>0&&
+    items.every(i=>!i.later&&i.name===items[0].name)&&
+    items.reduce((n,i)=>n+i.loaded+i.next,0)<=216;
   function layout(gap) {
+    if(directLift){
+      const direct=pack(session,items,gap,0,false,false,Infinity,"directLift");
+      if(!direct.missing&&direct.boxes.every(b=>direct.bays[b.bay].centerLift))return direct;
+    }
     const ramp=fixedCrates(session)&&["Front","Rear","Side"].includes(ships[session.ship][0]);
     let best=pack(session,items,gap,0,false,ramp);
     if(lift){
@@ -643,7 +653,7 @@ export function planHold(session,stops,first="") {
   const fragmented=p=>session.spacing==="Balanced" &&
     p.boxes.filter(b=>b.phase!=="loaded"&&b.size<=2).length>=6;
   const splitLift=p=>lift&&session.spacing==="Balanced"&&extraStacks(p.bays[0])>0;
-  const liftLoad=p=>session.ship==="RSI Galaxy + Cargo Module"?
+  const liftLoad=p=>session.ship==="RSI Galaxy + Cargo Module"&&p.boxes.some(b=>!p.bays[b.bay].centerLift)?
     p.boxes.reduce((n,b)=>n+(p.bays[b.bay].centerLift&&b.phase!=="loaded"?b.size:0),0):0;
   let plan=layout(preferred);
   for(let gap=preferred-1;gap>=0 && (plan.missing || plan.hard || plan.blocked || liftLoad(plan) || fragmented(plan) || splitLift(plan));gap--) {

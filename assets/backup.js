@@ -1,4 +1,4 @@
-import {ships,capacity,crates} from "./hold.js?v=116";
+import {ships,capacity,crates} from "./hold.js?v=117";
 const check=value=>{if(!value)throw Error("Invalid HaulDeck backup")};
 const safeId=value=>typeof value==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !(value in Object.prototype);
 function validateList(list) {
